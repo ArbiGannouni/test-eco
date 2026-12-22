@@ -1,0 +1,11 @@
+*
+!api
+!api/**
+!public
+!public/**
+!handler.mjs
+!auth.mjs
+!storage.mjs
+!package.json
+!package-lock.json
+!vercel.json
