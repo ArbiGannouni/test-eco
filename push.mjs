@@ -1,4 +1,4 @@
-import webpush from 'web-push'
+import * as webpush from 'web-push'
 import {pool,database} from './storage.mjs'
 import {check} from './commerce.mjs'
 
