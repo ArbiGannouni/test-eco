@@ -60,9 +60,9 @@ let account=hosted?null:await initialize()
 let attempts=[]
 let busy=false
 export async function login(req,res,body){
- if(!owner)return {status:503,error:'Admin email is not configured.'}
+ if(!owner)return {status:503,error:'Adresse de connexion non configurée.'}
  if(!hosted)return verify(req,res,body)
- if(!pool)return {status:503,error:'Admin database is not configured.'}
+ if(!pool)return {status:503,error:'Base de données non configurée.'}
  await database()
  const db=await pool.connect()
  try{
@@ -73,7 +73,7 @@ export async function login(req,res,body){
    const initial=process.env.NUVORA_SETUP_PASSWORD
    if(!initial || initial.length<20 || initial.length>256){
     await db.query('ROLLBACK')
-    return {status:503,error:'Admin setup is incomplete.'}
+    return {status:503,error:'Configuration incomplète.'}
    }
    account=await storePassword(initial,true)
    attempts=[]
@@ -91,7 +91,7 @@ export async function login(req,res,body){
 async function verify(req,res,{email,password,newPassword},db){
   const now=Date.now()
   attempts=attempts.filter(time=>time>now-60000)
-  if(busy||attempts.length>=8)return {status:429,error:'Please wait a minute before trying again.'}
+  if(busy||attempts.length>=8)return {status:429,error:'Patientez une minute avant de réessayer.'}
   attempts.push(now)
   busy=true
   try{
@@ -99,12 +99,12 @@ async function verify(req,res,{email,password,newPassword},db){
     const hash=await derive(valid?password:'',account.salt,64,options)
     if(!valid || !timingSafeEqual(hash,Buffer.from(account.hash,'hex')) ||
        typeof email!=='string'||email.trim().toLowerCase()!==owner){
-      return {status:403,error:'Incorrect email or password.'}
+      return {status:403,error:'Adresse ou mot de passe incorrect.'}
     }
     if(account.temporary || newPassword!==undefined){
       if(newPassword===undefined)return {changeRequired:true}
       if(typeof newPassword!=='string'||newPassword.trim().length<12||newPassword.length>256||newPassword===password)
-        return {status:400,error:'Choose a different password with 12 to 256 characters.'}
+        return {status:400,error:'Choisissez un autre mot de passe de 12 à 256 caractères.'}
       const first=account.temporary
       account=await storePassword(newPassword,false)
       sessions.clear()

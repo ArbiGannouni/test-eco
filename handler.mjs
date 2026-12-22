@@ -1,8 +1,9 @@
-import {currency,validAmount,orderTotal} from './public/money.js'
+import {retail,day} from './public/commerce.js'
+import {revision,config} from './commerce.mjs'
 import {randomUUID} from 'node:crypto'
 import {authorized, login, logout} from './auth.mjs'
-import {validDesign,validImage} from './public/design.js'
-import {design,publish,loadImage,saveImage,catalog,orders,replaceProducts,placeOrder,updateStatus,hosted,pool} from './storage.mjs'
+import {validDesign} from './public/design.js'
+import {design,publish,loadImage,saveImage,catalog,orders,setting,change,lookup,visit,hosted,pool} from './storage.mjs'
 const demo=process.env.LIVE_CHECKOUT!=='true'||(hosted&&!pool)
 export default async function handler(req,res){
  const url=new URL(req.url,'http://localhost').pathname
@@ -14,11 +15,16 @@ export default async function handler(req,res){
  res.writeHead(200,{'Content-Type':'image/webp','Cache-Control':'public, max-age=31536000, immutable','X-Content-Type-Options':'nosniff'})
  return res.end(image)
  }
- if(url==='/api/store')return send({demo,design:await design(),products:await catalog(),admin:await authorized(req)})
+ if(url==='/api/store'){
+ const [products,theme,settings,admin]=await Promise.all([catalog(),design(),setting('settings'),authorized(req)])
+ const today=day()
+ const {deliveryCost,...visible}=config(settings)
+ return send({demo,design:theme,settings:visible,admin,products:products.map(p=>retail(p,today))})
+ }
  if(req.method!=='POST'||req.headers['content-type']!=='application/json'||(req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin'))return send({},403)
  if(url==='/api/logout'){await logout(req,res);return send({})}
- if(!['/api/login','/api/order'].includes(url)&&!await authorized(req))return send({},401)
- const limit=['/api/products','/api/upload'].includes(url)?4000000:url==='/api/design'?300000:8192
+ if(!['/api/login','/api/order','/api/track','/api/visit'].includes(url)&&!await authorized(req))return send({},401)
+ const limit=['/api/products','/api/upload'].includes(url)?4000000:['/api/design','/api/settings'].includes(url)?300000:8192
  let body=req.body
  if(body===undefined){
   let raw=''
@@ -31,43 +37,30 @@ export default async function handler(req,res){
  const result=await login(req,res,body)
  return send(result,result.status||200)
  }
+ if(url==='/api/visit'){await visit();return send({ok:true})}
+ if(url==='/api/track')return send(await lookup(body.id))
  if(url==='/api/order'){
- if(demo)return send({},403)
- const {customer,phone,address,cart}=body
- if(![customer,phone,address].every(v=>typeof v==='string'&&v.trim()&&v.length<500))throw Error()
- if(!cart||Object.keys(cart).length>100)throw Error()
- const products=await catalog()
- const items=Object.entries(cart).map(([id,q])=>{
- const p=products.find(x=>x.id===id)
- if(!p||!Number.isInteger(q)||q<1||q>99)throw Error()
- return {name:p.name,price:p.price,q,id}
- })
- if(!items.length||body.currency!==currency||orderTotal(items)!==body.total)throw Error()
- const order={currency,items,customer,phone,address,total:body.total,id:randomUUID(),status:'Pending',date:new Date()}
- await placeOrder(order);return send({id:order.id})
+ if(demo)return send({error:'Commandes momentanément indisponibles.'},503)
+ return send(await change('order',body))
  }
  if(!await authorized(req))return send({},401)
  if(url==='/api/design'){
- if(!validDesign(body))return send({error:'Check your design fields and image links.'},400)
+ if(!validDesign(body))return send({error:'Vérifiez les champs et les liens des images.'},400)
  await publish(body)
  return send({ok:true})
  }
  if(url==='/api/upload'){
  const bytes=Buffer.from(body.data,'base64')
- if(bytes.toString('ascii',0,4)!=='RIFF'||bytes.toString('ascii',8,15)!=='WEBPVP8'||bytes.readUInt32LE(4)+8!==bytes.length)return send({error:'Invalid WebP image.'},400)
+ if(bytes.toString('ascii',0,4)!=='RIFF'||bytes.toString('ascii',8,15)!=='WEBPVP8'||bytes.readUInt32LE(4)+8!==bytes.length)return send({error:'Image WebP invalide.'},400)
  const key='img-'+randomUUID()
  await saveImage(key,bytes)
  return send({url:'/api/'+key})
  }
- if(url==='/api/products'){
- if(!Array.isArray(body)||!body.every(p=>typeof p.name==='string'&&typeof p.category==='string'&&typeof p.id==='string'&&/^[a-zA-Z0-9-]+$/.test(p.id)&&p.price>0&&validAmount(p.price)&&validAmount(p.old??0)&&p.image&&validImage(p.image)))throw Error()
- await replaceProducts(body)
- }else if(url==='/api/status'){
- if(!['Pending','Confirmed','Shipped','Delivered','Cancelled'].includes(body.status))throw Error()
- await updateStatus(body)
- }else if(url!=='/api/admin')return send({},404)
- if(url!=='/api/admin')return send({ok:true})
- const [products,list]=await Promise.all([catalog(),orders()])
- send({products,orders:list,design:await design()})
- }catch{send({error:'Check your details and refresh the store to confirm current prices.'},400)}
+ if(url==='/api/manual')return send(await lookup(body.id,true))
+ if(['/api/products','/api/settings','/api/status'].includes(url))return send(await change(url.slice(5),body))
+ if(url!=='/api/admin')return send({},404)
+ const [products,list,settings,visits,theme]=await Promise.all([catalog(),orders(),setting('settings'),setting('visits',0),design()])
+ const {deliveryCost,...visible}=config(settings)
+ send({products,orders:list,design:theme,settings:visible,deliveryCost,visits,revision:revision(products)})
+ }catch(e){send({error:e.business?e.message:'Opération impossible. Vérifiez vos informations et réessayez.'},400)}
 }

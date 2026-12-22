@@ -1,4 +1,5 @@
 # Velnori storefront
+[Guide en français](GUIDE-FR.md)
 
 Use Node.js 22 or newer. Run `npm ci` followed by `npm start`. Visit http://localhost:3000. Run `node --test auth.test.mjs` to test account setup in an isolated directory.
 
@@ -18,7 +19,7 @@ The project uses the Other preset, public/ as the static output directory, and a
 3. Choose and confirm a unique store password of 12 to 256 characters. The server removes the temporary file when the new password is saved. Delete any downloaded copy.
 4. Use Change password in the dashboard to update it later. Sessions last one hour and end on server restart. Use HTTPS and keep .admin.json private on persistent storage alongside store.json. Serve only public/ as static assets.
 
-Checkout remains a simulation until you set LIVE_CHECKOUT=true and restart. Then cash-on-delivery orders are stored on the server.
+Checkout remains disabled until you set LIVE_CHECKOUT=true and restart. Then cash-on-delivery orders are stored on the server.
 
 ## Supplier products
 

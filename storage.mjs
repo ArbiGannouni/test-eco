@@ -28,23 +28,10 @@ export async function catalog(){
  await database()
  return (await pool.query("SELECT value FROM nuvora_data WHERE key='products'")).rows[0].value
 }
-export async function replaceProducts(products){
- if(!pool)return save({...local,products})
- await pool.query("UPDATE nuvora_data SET value=$1 WHERE key='products'",[JSON.stringify(products)])
-}
 export async function orders(){
  if(!pool)return local.orders
  return (await pool.query('SELECT value FROM nuvora_orders ORDER BY created DESC')).rows.map(r=>r.value)
 }
-export async function placeOrder(order){
- if(!pool)return save({...local,orders:[order,...local.orders]})
- await pool.query('INSERT INTO nuvora_orders(id,value) VALUES($1,$2)',[order.id,JSON.stringify(order)])
-}
-export async function updateStatus({id,status}){
- if(!pool)return save({...local,orders:local.orders.map(o=>o.id===id?{...o,status}:o)})
- await pool.query("UPDATE nuvora_orders SET value=jsonb_set(value,'{status}',to_jsonb($2::text)) WHERE id=$1",[id,status])
-}
-
 export async function design(){
  if(!pool)return local?.design??null
  await database()
@@ -65,4 +52,69 @@ export async function loadImage(key){
  await database()
  const value=(await pool.query('SELECT value FROM nuvora_data WHERE key=$1',[key])).rows[0]?.value
  if(value)return Buffer.from(value,'base64')
+}
+
+import {config,check,uuid,revision,createOrder,editOrder,validateProducts,validateSettings,tracking,manualEcomness} from './commerce.mjs'
+export async function setting(key,fallback={}){
+ if(!pool)return local?.[key]??fallback
+ await database()
+ return (await pool.query('SELECT value FROM nuvora_data WHERE key=$1',[key])).rows[0]?.value??fallback
+}
+export async function visit(){
+ if(!pool){if(!hosted)save({...local,visits:(local.visits||0)+1});return}
+ await database()
+ await pool.query("INSERT INTO nuvora_data VALUES('visits','1') ON CONFLICT(key) DO UPDATE SET value=to_jsonb((nuvora_data.value::bigint)+1)")
+}
+export async function lookup(id,manual=false){
+ check(uuid(id),'Lien de suivi invalide.')
+ await database()
+ const o=pool?(await pool.query('SELECT value FROM nuvora_orders WHERE id=$1',[id])).rows[0]?.value:local?.orders.find(x=>x.id===id)
+ return manual?{message:manualEcomness(o)}:tracking(o)
+}
+// A single lock serializes reservations, stock corrections and order transitions.
+export async function change(action,body){
+ await database()
+ const db=pool?await pool.connect():null
+ try{
+  let products,settings,order
+  const creating=action==='order'
+  if(creating)check(uuid(body.requestId),'Actualisez la page pour valider la commande.')
+  if(action==='status')check(uuid(body.id))
+  if(db){
+   await db.query('BEGIN')
+   products=(await db.query("SELECT value FROM nuvora_data WHERE key='products' FOR UPDATE")).rows[0].value
+   settings=(await db.query("SELECT value FROM nuvora_data WHERE key='settings'")).rows[0]?.value||{}
+   if(creating)order=(await db.query("SELECT value FROM nuvora_orders WHERE value->>'requestId'=$1",[body.requestId])).rows[0]?.value
+   if(action==='status')order=(await db.query('SELECT value FROM nuvora_orders WHERE id=$1',[body.id])).rows[0]?.value
+  }else{
+   products=structuredClone(local.products)
+   settings=local.settings||{}
+   order=structuredClone(local.orders.find(o=>creating?o.requestId===body.requestId:o.id===body.id))
+  }
+  const before=revision(products)
+  if(creating&&order){
+   if(db)await db.query('COMMIT')
+   return {id:order.id,...tracking(order)}
+  }
+  if(creating)order=createOrder(products,config(settings),body)
+  if(action==='status')order=editOrder(products,order,body)
+  if(action==='products'){
+   check(body.revision===before,'Le catalogue ou le stock a changé. Rechargez les produits avant de modifier.')
+   products=validateProducts(body.products)
+  }
+  if(action==='settings')settings=validateSettings(body)
+  if(db){
+   if(revision(products)!==before)await db.query("UPDATE nuvora_data SET value=$1 WHERE key='products'",[JSON.stringify(products)])
+   if(action==='settings')await db.query("INSERT INTO nuvora_data VALUES('settings',$1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[JSON.stringify(settings)])
+   if(creating)await db.query('INSERT INTO nuvora_orders(id,value) VALUES($1,$2)',[order.id,JSON.stringify(order)])
+   if(action==='status')await db.query('UPDATE nuvora_orders SET value=$1 WHERE id=$2',[JSON.stringify(order),order.id])
+   await db.query('COMMIT')
+  }else{
+   save({...local,products,settings,orders:creating?[order,...local.orders]:action==='status'?local.orders.map(o=>o.id===order.id?order:o):local.orders})
+  }
+  return creating?{id:order.id,...tracking(order)}:{ok:true}
+ }catch(error){
+  if(db)await db.query('ROLLBACK')
+  throw error
+ }finally{db?.release()}
 }

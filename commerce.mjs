@@ -1,0 +1,107 @@
+import {randomUUID,createHash} from 'node:crypto'
+import {validAmount,orderTotal} from './public/money.js'
+import {retail,regions,statuses,costs,number,pages,day} from './public/commerce.js'
+import {validImage} from './public/design.js'
+
+export const revision=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex')
+export const uuid=id=>typeof id==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)
+export function check(ok,message='Vérifiez les informations saisies.'){
+ if(!ok)throw Object.assign(new Error(message),{business:true})
+}
+function text(s,n=120){return typeof s==='string'&&s.trim()&&s.length<=n}
+function date(s){return /^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s}
+export function validateProducts(list){
+ check(Array.isArray(list)&&new Set(list.map(p=>p.id)).size===list.length)
+ for(const p of list){
+  check(text(p.name,500)&&text(p.category,160)&&text(p.id)&&/^[a-zA-Z0-9-]+$/.test(p.id)&&p.price>0&&validAmount(p.price)&&validAmount(p.old??0)&&p.image&&validImage(p.image))
+  check(p.stock==null||(Number.isSafeInteger(p.stock)&&p.stock>=0&&p.stock<=1e8),'Quantité en stock incorrecte.')
+  check(p.cost==null||validAmount(p.cost),'Coût fournisseur incorrect.')
+  const v=p.promo
+  if(v)check(validAmount(v.price)&&v.price>0&&v.price<p.price&&date(v.start)&&date(v.end)&&v.end>=v.start,'Vérifiez les dates et le prix réduit de la promotion.')
+ }
+ return list
+}
+export function config(value={}){
+ return {whatsapp:process.env.SUPPORT_WHATSAPP||'',fee:8,deliveryCost:null,...value}
+}
+export function validateSettings(body){
+ const settings={}
+ for(const k of ['whatsapp','seller',...Object.keys(pages)]){
+  const value=body[k]??''
+  check(typeof value==='string'&&value.length<=5000)
+  settings[k]=value.trim()
+ }
+ check(!settings.whatsapp||/^[1-9]\d{7,14}$/.test(settings.whatsapp),'Numéro WhatsApp invalide.')
+ check(validAmount(body.fee),'Frais de livraison invalides.')
+ check(body.deliveryCost===null||validAmount(body.deliveryCost),'Coût de livraison invalide.')
+ settings.deliveryCost=body.deliveryCost
+ settings.fee=body.fee
+ return settings
+}
+export function createOrder(products,settings,body){
+ const {customer,phone,region,city,address,cart}=body
+ check(text(customer)&&text(phone,30)&&text(city)&&text(address,450)&&regions.includes(region),'Complétez vos coordonnées de livraison.')
+ const tel=phone.replace(/[\s.-]/g,'').replace(/^(\+|00)216/,'')
+ check(/^\d{8}$/.test(tel),'Saisissez un numéro tunisien de 8 chiffres.')
+ check(cart&&typeof cart==='object'&&!Array.isArray(cart)&&Object.keys(cart).length<=100)
+ const today=day()
+ const items=Object.entries(cart).map(([id,q])=>{
+  const p=products.find(x=>x.id===id)
+  check(p&&Number.isInteger(q)&&q>=1&&q<=99,'Vérifiez les quantités du panier.')
+  if(p.stock!=null){
+   check(p.stock>=q,'Stock insuffisant pour '+p.name+'. Actualisez votre panier.')
+   p.stock-=q
+  }
+  return {name:p.name,price:retail(p,today).price,q,id,reserved:p.stock!=null}
+ })
+ const fee=settings.fee||0
+ const total=(Math.round(orderTotal(items)*1000)+Math.round(fee*1000))/1000
+ check(body.fee===fee&&items.length&&body.currency==='TND'&&total===body.total,'Le total a changé. Actualisez votre panier.')
+ const unit=items.map(i=>products.find(p=>p.id===i.id).cost)
+ const supplier=unit.every(Number.isFinite)?items.reduce((s,i,n)=>s+Math.round(unit[n]*1000)*i.q,0)/1000:null
+ const id=randomUUID(),now=new Date().toISOString()
+ return {id,number:'V-'+id.replaceAll('-','').slice(0,12).toUpperCase(),currency:'TND',items,fee,customer:customer.trim(),phone:tel,region,city:city.trim(),address:address.trim(),total,date:now,status:'Pending',history:[{status:'Pending',date:now}],costs:{supplier,shipping:settings.deliveryCost,returns:0},requestId:body.requestId}
+}
+export function editOrder(products,o,body){
+ check(o&&Object.hasOwn(statuses,body.status)&&body.version===(o.version||0),'Commande modifiée. Rechargez la liste.')
+ const status=body.status
+ if(status!==o.status){
+  const released=s=>['Cancelled','Returned'].includes(s)
+  if(released(status)!==released(o.status)){
+   for(const i of o.items){
+    if(!i.reserved)continue
+    const p=products.find(x=>x.id===i.id)
+    if(!released(status))check(p&&p.stock!==0&&(p.stock==null||p.stock>=i.q),'Stock insuffisant pour réactiver la commande.')
+    if(p?.stock!=null)p.stock+=released(status)?i.q:-i.q
+   }
+  }
+  if(status==='Returned'&&o.costs?.returns===0&&!body.costs)o.costs.returns=null
+  o.history??=[{status:o.status,date:o.date}]
+  o.history.push({status,date:new Date().toISOString()})
+  o.status=status
+ }
+ if(body.costs){
+  o.costs={}
+  for(const k of Object.keys(costs)){
+   const v=body.costs[k]
+   check(v===null||validAmount(v),'Coût incorrect.')
+   o.costs[k]=v
+  }
+ }
+ if(body.sent!==undefined)o.sent=body.sent===true
+ if(body.carrier!==undefined){
+  check(typeof body.carrier==='string'&&body.carrier.length<=100&&typeof body.tracking==='string'&&body.tracking.length<=120)
+  o.carrier=body.carrier.trim();o.tracking=body.tracking.trim()
+ }
+ o.version=(o.version||0)+1
+ return o
+}
+export function tracking(o){
+ check(o,'Lien de suivi introuvable.')
+ return {number:number(o),status:o.status,history:o.history||[{status:o.status,date:o.date}],carrier:o.carrier,tracking:o.tracking}
+}
+// The manual adapter is the only active Ecomness transport. No external API calls.
+export function manualEcomness(o){
+ check(o)
+ return [number(o),o.customer,o.phone,[o.address,o.city,o.region].filter(Boolean).join(', '),...o.items.map(i=>i.name+' × '+i.q), 'À encaisser : '+o.total.toFixed(3)+' '+(o.currency||'USD')].join('\n')
+}

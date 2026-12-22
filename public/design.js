@@ -1,15 +1,15 @@
 export const fonts={Inter:'Inter, Arial, sans-serif',Classic:'Georgia, serif',Modern:'Arial, sans-serif',Rounded:'"Trebuchet MS", sans-serif',Mono:'monospace'}
 export const layouts=['Product','Side photo','Full background']
-export const blankSlide={product:'',first:'New arrivals',second:'',subtitle:'',badge:'FEATURED PICK',button:'Shop now',image:'',layout:'Side photo',start:'#f3f1ff',end:'#b4a2f7',ink:'#181720',price:true,rings:true,focus:50}
+export const blankSlide={product:'',first:'Nouveautés',second:'',subtitle:'',badge:'SÉLECTION',button:'Découvrir',image:'',layout:'Side photo',start:'#f3f1ff',end:'#b4a2f7',ink:'#181720',price:true,rings:true,focus:50}
 export const defaults={
- name:'Velnori',logo:'',icon:'',title:'Shop everyday essentials',announcement:'',footer:'© 2026 Velnori',
+ name:'Velnori',logo:'',icon:'',title:'Les essentiels du quotidien',announcement:'',footer:'© 2026 Velnori',
  accent:'#6944ec',background:'#ffffff',ink:'#181720',surface:'#f5f5f7',button:'#181720',buttonText:'#ffffff',
- font:'Inter',radius:19,columns:4,heading:'Trending now',showBanner:true,showCategories:true,showDiscounts:true,motion:true,
+ font:'Inter',radius:19,columns:4,heading:'Tendances du moment',showBanner:true,showCategories:true,showDiscounts:true,motion:true,
  categories:[],
  slides:[
- {...blankSlide,product:'101',first:'Big sound.',second:'Zero noise.',subtitle:'Apple AirPods Max in Silver',badge:'DEAL OF THE DAY',layout:'Product'},
- {...blankSlide,product:'91',first:'Step up.',second:'Stand out.',badge:'DEAL OF THE DAY',layout:'Product',start:'#fff5ec',end:'#ffc6b3'},
- {...blankSlide,product:'10',first:'In full',second:'bloom.',badge:'DEAL OF THE DAY',layout:'Product',start:'#fff1f7',end:'#efaeca'}
+ {...blankSlide,product:'101',first:'Big sound.',second:'Zero noise.',subtitle:'Apple AirPods Max in Silver',badge:'OFFRE DU JOUR',layout:'Product'},
+ {...blankSlide,product:'91',first:'Step up.',second:'Stand out.',badge:'OFFRE DU JOUR',layout:'Product',start:'#fff5ec',end:'#ffc6b3'},
+ {...blankSlide,product:'10',first:'In full',second:'bloom.',badge:'OFFRE DU JOUR',layout:'Product',start:'#fff1f7',end:'#efaeca'}
  ]
 }
 export function validImage(s){

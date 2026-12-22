@@ -1,7 +1,7 @@
 import {defaults,fonts,layouts,blankSlide,validDesign} from './design.js'
 
 export async function upload(file,api){
- if(!file||!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>15000000)throw Error('Choose a PNG, JPEG or WebP under 15 MB.')
+ if(!file||!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>15000000)throw Error('Choisissez un fichier PNG, JPEG ou WebP de moins de 15 Mo.')
  const bitmap=await createImageBitmap(file)
  const ratio=Math.min(1,2000/bitmap.width,1400/bitmap.height)
  const canvas=document.createElement('canvas')
@@ -10,23 +10,23 @@ export async function upload(file,api){
  canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height)
  bitmap.close()
  const data=canvas.toDataURL('image/webp',.88)
- if(!data.startsWith('data:image/webp;')||data.length>3900000)throw Error('Try a smaller image or use an HTTPS link.')
+ if(!data.startsWith('data:image/webp;')||data.length>3900000)throw Error('Utilisez une image plus petite ou un lien HTTPS.')
  return (await api('upload',{data:data.split(',')[1]})).url
 }
 
 export function studio({root,theme,products,esc,api,toast,apply}){
  const key='velnori-draft'
- let draft=structuredClone(theme),index=0,panel='Banners',mobile=false,dirty=false
+ let draft=structuredClone(theme),index=0,panel='Bannières',mobile=false,dirty=false
  try{
   const saved=JSON.parse(localStorage.getItem(key))
   if(saved&&validDesign(saved)){draft=saved;dirty=true}
  }catch{}
- root.innerHTML=`<div class="tools"><div><strong>Store design</strong><span id="state" role="status"></span></div>
- <button data-do="discard">Discard</button><button data-do="publish" class="primary">Publish changes</button></div>
- <div class="studioLayout"><section class="controls"><select aria-label="Edit section" id="section">${['Banners','Brand & text','Colors & style','Layout','Categories'].map(s=>'<option>'+s+'</option>').join('')}</select><div id="fields"></div></section>
- <section class="viewer"><div class="devices"><button data-do="desktop" class="active">Desktop</button><button data-do="mobile">Mobile</button></div>
- <div class="stage"><iframe title="Store preview" src="/?designer" tabindex="-1"></iframe></div>
- <button class="reset" data-do="reset">Restore original design</button></section></div>`
+ root.innerHTML=`<div class="tools"><div><strong>Design de la boutique</strong><span id="state" role="status"></span></div>
+ <button data-do="discard">Annuler</button><button data-do="publish" class="primary">Publier</button></div>
+ <div class="studioLayout"><section class="controls"><select aria-label="Modifier la section" id="section">${['Bannières','Identité et textes','Couleurs et style','Disposition','Catégories'].map(s=>'<option>'+s+'</option>').join('')}</select><div id="fields"></div></section>
+ <section class="viewer"><div class="devices"><button data-do="desktop" class="active">Ordinateur</button><button data-do="mobile">Mobile</button></div>
+ <div class="stage"><iframe title="Aperçu de la boutique" src="/?designer" tabindex="-1"></iframe></div>
+ <button class="reset" data-do="reset">Restaurer le design original</button></section></div>`
  const $=s=>root.querySelector(s),frame=$('iframe'),fields=$('#fields'),state=$('#state')
  const preview=()=>frame.contentWindow?.renderDraft?.(structuredClone(draft),index)
  function resize(){
@@ -46,36 +46,36 @@ export function studio({root,theme,products,esc,api,toast,apply}){
  cleanup.observe(document.querySelector('main'),{childList:true})
  function update(){
   dirty=true
-  if(!validDesign(draft)){state.textContent='Check links and required fields';return}
-  try{localStorage.setItem(key,JSON.stringify(draft));state.textContent='Draft saved on this device'}catch{state.textContent='Unpublished'}
+  if(!validDesign(draft)){state.textContent='Vérifiez les liens et les champs obligatoires';return}
+  try{localStorage.setItem(key,JSON.stringify(draft));state.textContent='Brouillon enregistré sur cet appareil'}catch{state.textContent='Non publié'}
   preview()
  }
  const input=(obj,k,label,type='text',max=100)=>`<label>${label}<input data-field="${k}" type="${type}" value="${esc(obj[k])}" maxlength="${max}"></label>`
  const toggle=(obj,k,label)=>`<label class="toggle"><input data-field="${k}" type="checkbox" ${obj[k]?'checked':''}>${label}</label>`
  const options=(obj,k,label,values)=>`<label>${label}<select data-field="${k}">${values.map(item=>{
- const [v,t]=Array.isArray(item)?item:[item,item]
+ const [v,t]=Array.isArray(item)?item:[item,({Product:'Produit','Side photo':'Photo latérale','Full background':'Plein écran',Classic:'Classique',Modern:'Moderne',Rounded:'Arrondie',Mono:'Chasse fixe'})[item]||item]
  return `<option value="${esc(v)}" ${obj[k]==v?'selected':''}>${esc(t)}</option>`
  }).join('')}</select></label>`
- const image=(obj,k,label)=>`<div class="asset">${input(obj,k,label,'text',2048)}<div>${obj[k]?`<img alt="" src="${esc(obj[k])}">`:''}<label class="pick">Upload picture<input type="file" accept="image/png,image/jpeg,image/webp" data-upload="${k}"></label><button data-clear="${k}">Clear</button></div></div>`
+ const image=(obj,k,label)=>`<div class="asset">${input(obj,k,label,'text',2048)}<div>${obj[k]?`<img alt="" src="${esc(obj[k])}">`:''}<label class="pick">Importer une image<input type="file" accept="image/png,image/jpeg,image/webp" data-upload="${k}"></label><button data-clear="${k}">Effacer</button></div></div>`
  function draw(){
  const s=draft.slides[index]
- if(panel==='Banners'){
- fields.innerHTML=`<div class="strip">${draft.slides.map((_,i)=>`<button data-index="${i}" class="${index===i?'chosen':''}">${i+1}</button>`).join('')}<button data-do="add" ${draft.slides.length>=12?'disabled':''}>+ Add</button></div>`+
- (!s?'<p>Add a banner to start.</p>':
- `<div class="strip"><button data-do="prev" ${index?'':'disabled'}>← Earlier</button><button data-do="next" ${index<draft.slides.length-1?'':'disabled'}>Later →</button><button data-do="remove">Remove</button></div>`+
- image(s,'image','Banner image · HTTPS link or upload')+
- options(s,'layout','Picture layout',layouts)+
- '<label>Image position<input data-field="focus" type="range" min="0" max="100" value="'+s.focus+'"></label>'+
- options(s,'product','Button destination',[['','All products'],...products.map(p=>[p.id,p.name])])+
- input(s,'first','Headline', 'text',24)+input(s,'second','Accent line','text',24)+input(s,'subtitle','Subtitle','text',60)+input(s,'badge','Top label','text',28)+input(s,'button','Button text','text',23)+
- '<div class="swatches">'+input(s,'start','Gradient start','color')+input(s,'end','Gradient end','color')+input(s,'ink','Text','color')+'</div>'+
- toggle(s,'price','Show product price')+toggle(s,'rings','Show background rings'))
- }else if(panel==='Brand & text'){
- fields.innerHTML=input(draft,'name','Store name','text',35)+image(draft,'logo','Store logo')+image(draft,'icon','Browser icon')+input(draft,'title','Browser title')+input(draft,'announcement','Announcement bar')+input(draft,'heading','Products heading','text',42)+input(draft,'footer','Footer')
- }else if(panel==='Colors & style'){
- fields.innerHTML=options(draft,'font','Typeface',Object.keys(fonts))+'<div class="swatches">'+[['accent','Accent'],['background','Page'],['ink','Text'],['surface','Cards'],['button','Button'],['buttonText','Button text']].map(([k,t])=>input(draft,k,t,'color')).join('')+'</div><label>Rounded corners<input data-field="radius" type="range" value="'+draft.radius+'" min="0" max="36"></label>'
- }else if(panel==='Layout'){
- fields.innerHTML=options(draft,'columns','Desktop products per row',[2,3,4,5])+toggle(draft,'showBanner','Show banners')+toggle(draft,'showCategories','Show category tiles')+toggle(draft,'showDiscounts','Show discount badges')+toggle(draft,'motion','Enable scroll effects')
+ if(panel==='Bannières'){
+ fields.innerHTML=`<div class="strip">${draft.slides.map((_,i)=>`<button data-index="${i}" class="${index===i?'chosen':''}">${i+1}</button>`).join('')}<button data-do="add" ${draft.slides.length>=12?'disabled':''}>+ Ajouter</button></div>`+
+ (!s?'<p>Ajoutez une bannière pour commencer.</p>':
+ `<div class="strip"><button data-do="prev" ${index?'':'disabled'}>← Avancer</button><button data-do="next" ${index<draft.slides.length-1?'':'disabled'}>Reculer →</button><button data-do="remove">Supprimer</button></div>`+
+ image(s,'image','Image de bannière · lien HTTPS ou fichier')+
+ options(s,'layout','Disposition de l’image',layouts)+
+ '<label>Position de l’image<input data-field="focus" type="range" min="0" max="100" value="'+s.focus+'"></label>'+
+ options(s,'product','Destination du bouton',[['','Tous les produits'],...products.map(p=>[p.id,p.name])])+
+ input(s,'first','Titre', 'text',24)+input(s,'second','Deuxième ligne','text',24)+input(s,'subtitle','Sous-titre','text',60)+input(s,'badge','Étiquette','text',28)+input(s,'button','Texte du bouton','text',23)+
+ '<div class="swatches">'+input(s,'start','Début du dégradé','color')+input(s,'end','Fin du dégradé','color')+input(s,'ink','Texte','color')+'</div>'+
+ toggle(s,'price','Afficher le prix')+toggle(s,'rings','Afficher les cercles'))
+ }else if(panel==='Identité et textes'){
+ fields.innerHTML=input(draft,'name','Nom de la boutique','text',35)+image(draft,'logo','Logo de la boutique')+image(draft,'icon','Icône du navigateur')+input(draft,'title','Titre du navigateur')+input(draft,'announcement','Bandeau d’annonce')+input(draft,'heading','Titre du catalogue','text',42)+input(draft,'footer','Pied de page')
+ }else if(panel==='Couleurs et style'){
+ fields.innerHTML=options(draft,'font','Police',Object.keys(fonts))+'<div class="swatches">'+[['accent','Accent'],['background','Page'],['ink','Texte'],['surface','Cartes'],['button','Bouton'],['buttonText','Texte du bouton']].map(([k,t])=>input(draft,k,t,'color')).join('')+'</div><label>Coins arrondis<input data-field="radius" type="range" value="'+draft.radius+'" min="0" max="36"></label>'
+ }else if(panel==='Disposition'){
+ fields.innerHTML=options(draft,'columns','Produits par ligne sur ordinateur',[2,3,4,5])+toggle(draft,'showBanner','Afficher les bannières')+toggle(draft,'showCategories','Afficher les catégories')+toggle(draft,'showDiscounts','Afficher les réductions')+toggle(draft,'motion','Activer les effets de défilement')
  }else{
  fields.innerHTML=[...new Set(products.map(p=>p.category))].slice(0,100).map((name,i)=>`<section data-cat="${esc(name)}">${image(draft.categories.find(c=>c.name===name)||{image:''},'image',esc(name))}</section>`).join('')
  }
@@ -83,7 +83,7 @@ export function studio({root,theme,products,esc,api,toast,apply}){
  }
  function target(el){
  const section=el.closest('[data-cat]')
- if(!section)return panel==='Banners'?draft.slides[index]:draft
+ if(!section)return panel==='Bannières'?draft.slides[index]:draft
  const name=section.dataset.cat
  let entry=draft.categories.find(c=>c.name===name)
  if(!entry){entry={name,image:''};draft.categories.push(entry)}
@@ -95,7 +95,7 @@ export function studio({root,theme,products,esc,api,toast,apply}){
  if(!k)return
  const obj=target(el)
  obj[k]=el.type==='checkbox'?el.checked:typeof obj[k]==='number'?Number(el.value):el.value
- if(k==='image'&&panel==='Banners'&&obj.image&&obj.layout==='Product'){
+ if(k==='image'&&panel==='Bannières'&&obj.image&&obj.layout==='Product'){
  obj.layout='Side photo';$('[data-field=layout]').value=obj.layout
  }
  update()
@@ -109,11 +109,11 @@ export function studio({root,theme,products,esc,api,toast,apply}){
  }
  if(!k||!el.files[0])return
  const obj=target(el)
- state.textContent='Uploading…'
+ state.textContent='Importation…'
  root.inert=true
  try{
  obj[k]=await upload(el.files[0],api)
- if(panel==='Banners'&&obj.layout==='Product')obj.layout='Side photo'
+ if(panel==='Bannières'&&obj.layout==='Product')obj.layout='Side photo'
  draw();update()
  }catch(err){state.textContent=err.message}
  finally{root.inert=false}
@@ -128,20 +128,20 @@ export function studio({root,theme,products,esc,api,toast,apply}){
  mobile=action==='mobile'
  $('.devices .active').classList.remove('active');el.classList.add('active');resize();return
  }else if(action==='publish'){
- if(!validDesign(draft)){state.textContent='Check the store name and image links.';return}
+ if(!validDesign(draft)){state.textContent='Vérifiez le nom et les liens des images.';return}
  root.inert=true
  try{
  await api('design',draft)
  theme=structuredClone(draft);apply(theme)
- localStorage.removeItem(key);dirty=false;state.textContent='Published';toast('Store design published')
+ localStorage.removeItem(key);dirty=false;state.textContent='Publié';toast('Design de la boutique publié')
  }catch(err){state.textContent=err.message}
  finally{root.inert=false}
  return
  }else if(action==='discard'){
- if(dirty&&!confirm('Discard all unpublished design changes?'))return
- draft=structuredClone(theme);localStorage.removeItem(key);dirty=false;index=0;draw();preview();state.textContent='Published design';return
+ if(dirty&&!confirm('Supprimer toutes les modifications non publiées ?'))return
+ draft=structuredClone(theme);localStorage.removeItem(key);dirty=false;index=0;draw();preview();state.textContent='Design publié';return
  }else if(action==='reset'){
- if(!confirm('Replace your draft with the original Velnori design?'))return
+ if(!confirm('Remplacer le brouillon par le design initial de Velnori ?'))return
  draft=structuredClone(defaults);index=0
  }else if(action==='add'){draft.slides.push({...blankSlide});index=draft.slides.length-1}
  else if(action==='remove'){draft.slides.splice(index,1);index=Math.max(0,index-1)}
@@ -152,6 +152,6 @@ export function studio({root,theme,products,esc,api,toast,apply}){
  }else return
  draw();update()
  }
- state.textContent=dirty?'Draft restored':'Published design'
+ state.textContent=dirty?'Brouillon restauré':'Design publié'
  draw();resize();preview()
 }
