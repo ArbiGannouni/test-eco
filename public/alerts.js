@@ -32,9 +32,10 @@ function ring(){
 
 export function mountAlerts(root,api,openOrders){
  panel=root
- root.innerHTML='<button class="outline" data-sound>Activer le son</button><button class="outline" data-push>Activer les notifications</button><span role="status"></span><button class="link" data-open hidden>Voir les commandes</button>'
+ root.innerHTML='<button class="outline" data-sound>Activer le son</button><button class="outline" data-push>Activer les notifications</button><button class="outline" data-test-push hidden>Tester en arrière-plan</button><span role="status"></span><button class="link" data-open hidden>Voir les commandes</button>'
  const button=root.querySelector('[data-sound]')
  const push=root.querySelector('[data-push]')
+ const testPush=root.querySelector('[data-test-push]')
  const message=root.querySelector('[role=status]')
  const open=root.querySelector('[data-open]')
  let registration
@@ -43,6 +44,7 @@ export function mountAlerts(root,api,openOrders){
  let pushError=''
  function showPushState(){
   push.textContent=subscription?'Désactiver les notifications':'Activer les notifications'
+  testPush.hidden=!subscription
   push.setAttribute('aria-pressed',String(Boolean(subscription)))
  }
  async function getWorker(){
@@ -101,6 +103,17 @@ export function mountAlerts(root,api,openOrders){
    }
   }catch(error){pushError=error.message}
   finally{push.disabled=false;activating=false;showPushState();render()}
+ }
+ testPush.onclick=async()=>{
+  if(!subscription)return
+  testPush.disabled=true
+  activating=true
+  message.textContent='Revenez à l’écran d’accueil maintenant. Envoi dans 6 secondes.'
+  try{
+   await api('push-test',{endpoint:subscription.endpoint})
+   pushError='Test envoyé à cet appareil.'
+  }catch(error){pushError=error.message}
+  finally{testPush.disabled=false;activating=false;render()}
  }
  function render(){
   button.textContent=enabled?'Couper le son':'Activer le son'

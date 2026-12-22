@@ -34,3 +34,20 @@ export async function notifyOrder(order){
   }
  }))
 }
+
+export async function testNotification({endpoint}){
+ check(keys&&pool,'Notifications indisponibles.')
+ check(typeof endpoint==='string'&&endpoint.length<=2048)
+ await database()
+ const {rows}=await pool.query('SELECT subscription FROM nuvora_push WHERE endpoint=$1',[endpoint])
+ check(rows.length,'Activez les notifications sur cet appareil.')
+ await new Promise(resolve=>setTimeout(resolve,6000))
+ try{
+  await webpush.sendNotification(rows[0].subscription,JSON.stringify({test:true}),{
+   vapidDetails:{subject:'https://velnori.vercel.app',...keys},TTL:60,urgency:'high',timeout:3500
+  })
+ }catch{
+  check(false,'Envoi impossible. Réactivez les notifications et réessayez.')
+ }
+ return {}
+}

@@ -1,4 +1,4 @@
-import {pushKey,subscribe,notifyOrder} from './push.mjs'
+import {pushKey,subscribe,notifyOrder,testNotification} from './push.mjs'
 import {retail,day} from './public/commerce.js'
 import {revision,config} from './commerce.mjs'
 import {randomUUID} from 'node:crypto'
@@ -61,6 +61,7 @@ export default async function handler(req,res){
  }
  if(url==='/api/manual')return send(await lookup(body.id,true))
  if(['/api/products','/api/settings','/api/status'].includes(url))return send(await change(url.slice(5),body))
+ if(url==="/api/push-test")return send(await testNotification(body))
  if(url==='/api/push-key')return send({key:pushKey})
  if(url==='/api/push-subscription')return send(await subscribe(body))
  if(url==='/api/order-alerts')return send({orders:await recentOrderAlerts()})

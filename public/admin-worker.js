@@ -2,11 +2,11 @@
 self.addEventListener('install',()=>self.skipWaiting())
 self.addEventListener('activate',event=>event.waitUntil(self.clients.claim()))
 self.addEventListener('push',event=>{
- const {number}=event.data?.json()||{}
- event.waitUntil(self.registration.showNotification('Nouvelle commande · Velnori',{
-  body:number||'Ouvrez le tableau de bord.',
+ const {number,test}=event.data?.json()||{}
+ event.waitUntil(self.registration.showNotification(test?'Test en arrière-plan · Velnori':'Nouvelle commande · Velnori',{
+  body:test?'Les notifications fonctionnent sur cet appareil.':number||'Ouvrez le tableau de bord.',
   icon:'/admin-192.png',
-  tag:number||'velnori-order'
+  tag:test?'velnori-test':number||'velnori-order'
  }))
 })
 self.addEventListener('notificationclick',event=>{
