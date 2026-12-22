@@ -14,6 +14,7 @@ function save(next){
 export async function schema(db){
  await db.query('CREATE TABLE IF NOT EXISTS nuvora_data (key text PRIMARY KEY, value jsonb NOT NULL)')
  await db.query('CREATE TABLE IF NOT EXISTS nuvora_orders (id uuid PRIMARY KEY, created timestamptz DEFAULT now(), value jsonb NOT NULL)')
+ await db.query('CREATE TABLE IF NOT EXISTS nuvora_push (endpoint text PRIMARY KEY, subscription jsonb NOT NULL)')
  await db.query('CREATE TABLE IF NOT EXISTS nuvora_sessions (id text PRIMARY KEY, expires timestamptz NOT NULL)')
  await db.query("INSERT INTO nuvora_data VALUES ('products',$1) ON CONFLICT DO NOTHING",[JSON.stringify(seed)])
 }
@@ -112,7 +113,7 @@ export async function change(action,body){
   }else{
    save({...local,products,settings,orders:creating?[order,...local.orders]:action==='status'?local.orders.map(o=>o.id===order.id?order:o):local.orders})
   }
-  return creating?{id:order.id,...tracking(order)}:{ok:true}
+  return creating?{fresh:true,id:order.id,...tracking(order)}:{ok:true}
  }catch(error){
   if(db)await db.query('ROLLBACK')
   throw error

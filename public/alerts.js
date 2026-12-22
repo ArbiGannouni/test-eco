@@ -24,12 +24,52 @@ function ring(){
 
 export function mountAlerts(root,api,openOrders){
  panel=root
- root.innerHTML='<button class="outline" data-sound>Activer le son</button><span role="status"></span><button class="link" data-open hidden>Voir les commandes</button>'
+ root.innerHTML='<button class="outline" data-sound>Activer le son</button><button class="outline" data-push>Activer les notifications</button><span role="status"></span><button class="link" data-open hidden>Voir les commandes</button>'
  const button=root.querySelector('[data-sound]')
+ const push=root.querySelector('[data-push]')
  const message=root.querySelector('[role=status]')
  const open=root.querySelector('[data-open]')
+ let registration
+ let subscription
+ let activating=false
+ async function prepare(){
+  if(!('PushManager' in window)||!('Notification' in window)){
+   push.textContent='Notifications indisponibles dans ce navigateur'
+   push.disabled=true
+   return
+  }
+  registration=await navigator.serviceWorker.ready
+  subscription=await registration.pushManager.getSubscription()
+  if(subscription)push.textContent='Désactiver les notifications'
+ }
+ prepare().catch(()=>{})
+ push.onclick=async()=>{
+  push.disabled=true
+  activating=true
+  try{
+   if(!subscription&&await Notification.requestPermission()!=='granted')throw Error('Autorisez les notifications dans les réglages du téléphone.')
+   if(subscription){
+    await api('push-subscription',{subscription:subscription.toJSON(),remove:true})
+    await subscription.unsubscribe()
+    subscription=null
+    push.textContent='Activer les notifications'
+   }else{
+    const {key}=await api('push-key',{})
+    if(!key)throw Error('Notifications indisponibles.')
+    const bytes=Uint8Array.from(atob(key.replaceAll('-','+').replaceAll('_','/')+'='.repeat((4-key.length%4)%4)),c=>c.charCodeAt(0))
+    const worker=registration||await navigator.serviceWorker.register('/admin-worker.js').then(()=>navigator.serviceWorker.ready)
+    const device=await worker.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:bytes})
+    try{await api('push-subscription',{subscription:device.toJSON()})}
+    catch(error){await device.unsubscribe();throw error}
+    subscription=device
+    push.textContent='Désactiver les notifications'
+   }
+  }catch(error){message.textContent=error.message}
+  finally{push.disabled=false;activating=false}
+ }
  function render(){
   button.textContent=enabled?'Couper le son':'Activer le son'
+  if(activating)return
   message.textContent=pending?`${pending} nouvelle(s) commande(s)`:'Alertes quand le tableau de bord est ouvert'
   open.hidden=!pending
  }

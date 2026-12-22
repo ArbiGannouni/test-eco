@@ -1,3 +1,4 @@
+import {pushKey,subscribe,notifyOrder} from './push.mjs'
 import {retail,day} from './public/commerce.js'
 import {revision,config} from './commerce.mjs'
 import {randomUUID} from 'node:crypto'
@@ -41,7 +42,9 @@ export default async function handler(req,res){
  if(url==='/api/track')return send(await lookup(body.id))
  if(url==='/api/order'){
  if(demo)return send({error:'Commandes momentanément indisponibles.'},503)
- return send(await change('order',body))
+ const {fresh,...order}=await change('order',body)
+ if(fresh)await notifyOrder(order).catch(()=>console.error('Order push unavailable'))
+ return send(order)
  }
  if(!await authorized(req))return send({},401)
  if(url==='/api/design'){
@@ -58,6 +61,8 @@ export default async function handler(req,res){
  }
  if(url==='/api/manual')return send(await lookup(body.id,true))
  if(['/api/products','/api/settings','/api/status'].includes(url))return send(await change(url.slice(5),body))
+ if(url==='/api/push-key')return send({key:pushKey})
+ if(url==='/api/push-subscription')return send(await subscribe(body))
  if(url==='/api/order-alerts')return send({orders:await recentOrderAlerts()})
  if(url!=='/api/admin')return send({},404)
  const [products,list,settings,visits,theme]=await Promise.all([catalog(),orders(),setting('settings'),setting('visits',0),design()])
