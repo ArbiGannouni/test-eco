@@ -1,4 +1,5 @@
 import {availability,regions,pages,retail,statuses,costs,day,number,margin} from './commerce.js'
+import {mountAlerts} from './alerts.js'
 let settings={},adminData={},rawProducts=[]
 const frenchTheme=t=>({...t,title:t.title==='Shop everyday essentials'?'Les essentiels du quotidien':t.title,heading:t.heading==='Trending now'?'Tendances du moment':t.heading})
 import {defaults,fonts,validImage} from './design.js'
@@ -326,6 +327,13 @@ function rename(i){
  })
 }
 async function dashboard(t='Overview'){
+ if(!$('link[rel=manifest]')){
+  const manifest=document.createElement('link')
+  manifest.rel='manifest'
+  manifest.href='/admin.webmanifest'
+  document.head.append(manifest)
+  navigator.serviceWorker?.register('/admin-worker.js').catch(()=>{})
+ }
  popup.close();tab=t;mode='Dashboard';query='';header();scrollTo(0,0)
  if(!admin)return signIn()
  main.innerHTML='<p>Chargement du tableau de bord…</p>'
@@ -333,10 +341,11 @@ async function dashboard(t='Overview'){
  if(mode!=='Dashboard'||!admin||t!==tab)return
  adminData=result;rawProducts=result.products;products=rawProducts.map(p=>retail(p));orders=result.orders;theme=frenchTheme(result.design||defaults);settings=result.settings;header()
  main.innerHTML=`<section class="admin"><div class="row"><h2>Tableau de bord</h2><button class="link" data-action="password">Mot de passe</button><button class="outline" data-action="signOut">Déconnexion</button></div>
- <div class="tabs">${Object.entries(tabs).map(([n,label])=>`<button class="${t===n?'active':''}" data-action="dashboard:${n}">${label}</button>`).join('')}</div>
+ <div id="orderAlerts"></div><div class="tabs">${Object.entries(tabs).map(([n,label])=>`<button class="${t===n?'active':''}" data-action="dashboard:${n}">${label}</button>`).join('')}</div>
  ${t==='Overview'?overview()+orderList(orders.slice(0,5)):t==='Orders'?orderTools():t==='Settings'?settingsPanel():t==='Categories'?categoryPanel():t==='Design'?'<div id="studio"></div>':`<div class="row"><button class="outline" data-action="importer">${icon('upload',17)} Importer un CSV</button><button class="primary" data-action="edit">+ Ajouter un produit</button></div>
  ${rawProducts.map(p=>`<div class="line">${photo(p)}<div><b>${esc(p.name)}</b><br>${esc(p.category)} · Stock : ${p.stock??'non renseigné'}${p.promo?'<br>Promotion du '+esc(p.promo.start)+' au '+esc(p.promo.end)+' · '+money(p.promo.price):''}</div>${money(p.price)}<button aria-label="Modifier" data-action="edit:${p.id}">${icon('pencil',18)}</button><button aria-label="Supprimer" data-action="removeProduct:${p.id}">${icon('trash-2',18)}</button></div>`).join('')}`}
  </section>`
+ mountAlerts($('#orderAlerts'),api,()=>dashboard('Orders'))
  if(t==='Orders')$('.filters').oninput=e=>{filters[e.target.name]=e.target.value;$('#orderList').innerHTML=orderList(filtered())}
  if(t==='Settings'){
   submit($('#config'),async d=>{

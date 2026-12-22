@@ -197,3 +197,4 @@ dialog .line img{width:40px;height:40px}
 .sort select{font-size:12px}
 form .primary{font-size:15px}
 }
+#orderAlerts{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:16px 0}#orderAlerts span{font-size:13px}#orderAlerts [hidden]{display:none}

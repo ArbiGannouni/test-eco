@@ -118,3 +118,9 @@ export async function change(action,body){
   throw error
  }finally{db?.release()}
 }
+
+export async function recentOrderAlerts(){
+ await database()
+ if(!pool)return (local?.orders||[]).slice(0,100).map(({id,number})=>({id,number}))
+ return (await pool.query("SELECT id, value->>'number' AS number FROM nuvora_orders ORDER BY created DESC, id DESC LIMIT 100")).rows
+}
