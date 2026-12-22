@@ -1,3 +1,4 @@
+import {currency,validAmount,orderTotal} from './public/money.js'
 import {randomUUID} from 'node:crypto'
 import {authorized, login, logout} from './auth.mjs'
 import {validDesign,validImage} from './public/design.js'
@@ -41,8 +42,8 @@ export default async function handler(req,res){
  if(!p||!Number.isInteger(q)||q<1||q>99)throw Error()
  return {name:p.name,price:p.price,q,id}
  })
- if(!items.length||items.reduce((s,i)=>s+i.q*i.price,0)!==body.total)throw Error()
- const order={items,customer,phone,address,total:body.total,id:randomUUID(),status:'Pending',date:new Date()}
+ if(!items.length||body.currency!==currency||orderTotal(items)!==body.total)throw Error()
+ const order={currency,items,customer,phone,address,total:body.total,id:randomUUID(),status:'Pending',date:new Date()}
  await placeOrder(order);return send({id:order.id})
  }
  if(!await authorized(req))return send({},401)
@@ -59,7 +60,7 @@ export default async function handler(req,res){
  return send({url:'/api/'+key})
  }
  if(url==='/api/products'){
- if(!Array.isArray(body)||!body.every(p=>typeof p.name==='string'&&typeof p.category==='string'&&typeof p.id==='string'&&/^[a-zA-Z0-9-]+$/.test(p.id)&&p.price>0&&Number.isFinite(p.price)&&p.image&&validImage(p.image)))throw Error()
+ if(!Array.isArray(body)||!body.every(p=>typeof p.name==='string'&&typeof p.category==='string'&&typeof p.id==='string'&&/^[a-zA-Z0-9-]+$/.test(p.id)&&p.price>0&&validAmount(p.price)&&validAmount(p.old??0)&&p.image&&validImage(p.image)))throw Error()
  await replaceProducts(body)
  }else if(url==='/api/status'){
  if(!['Pending','Confirmed','Shipped','Delivered','Cancelled'].includes(body.status))throw Error()

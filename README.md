@@ -22,7 +22,7 @@ Checkout remains a simulation until you set LIVE_CHECKOUT=true and restart. Then
 
 ## Supplier products
 
-Choose Dashboard → Products → Import CSV. Choose a UTF-8 CSV with column headings, map product name, category, decimal USD price and a public HTTPS image URL, then check optional original price and description. See example.csv for the format. Replace the illustrative image link with a real product photo. Each import adds rows, including duplicates. Remove samples in Products or replace public/catalog.json with [] before first server use. A supplier feed, stock synchronization and automatic fulfillment are not connected.
+Choose Dashboard → Products → Import CSV. Choose a UTF-8 CSV with column headings, map product name, category, TND price (up to three decimal places) and a public HTTPS image URL, then check optional original price and description. See example.csv for the format. Replace the illustrative image link with a real product photo. Each import adds rows, including duplicates. Remove samples in Products or replace public/catalog.json with [] before first server use. A supplier feed, stock synchronization and automatic fulfillment are not connected.
 
 ## Server mode
 

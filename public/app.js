@@ -3,7 +3,7 @@ let theme=defaults
 const $=s=>document.querySelector(s), main=$('#main'),popup=$('#popup')
 const icon=(n,size=21)=>`<svg width="${size}" height="${size}" aria-hidden="true"><use href="/icons.svg#${n}"/></svg>`
 const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;')
-const money=v=>'$'+Number(v).toFixed(2).replace(/\.00$/,'')
+import {currency,money,validAmount,orderTotal} from './money.js'
 const get=(k,d)=>JSON.parse(localStorage.getItem(k)??'null')??d
 const set=(k,v)=>localStorage.setItem(k,JSON.stringify(v))
 const uid=()=>crypto.randomUUID()
@@ -11,7 +11,7 @@ let products=[],orders=[],demo=true,admin=false,slide=0,category='',mode='Shop',
 let cart=get('bag',{}),likes=get('likes',[])
 const byId=id=>products.find(p=>p.id===id)
 const items=()=>products.filter(p=>cart[p.id]).map(p=>({...p,q:cart[p.id]}))
-const total=()=>items().reduce((n,p)=>n+p.price*p.q,0)
+const total=()=>orderTotal(items())
 const price=p=>`<b>${money(p.price)}</b> ${p.old>p.price?`<s>${money(p.old)}</s>`:''}`
 const photo=(p,full=false)=>{
  const src=full?p.image:p.image.replace(/^\/images\/(?=\d+\.webp$)/,'/thumbs/')
@@ -112,7 +112,7 @@ function grid(){
  <div class="grid">${list.map(p=>`<article><button class="picture" data-action="detail:${p.id}">${photo(p)}${theme.showDiscounts&&p.old>p.price?`<span class="badge">-${Math.round((1-p.price/p.old)*100)}%</span>`:''}</button>
  <button aria-label="Save ${esc(p.name)}" class="save ${likes.includes(p.id)?'loved':''}" data-action="like:${p.id}">${icon('heart',18)}</button>
  <button class="add" aria-label="Add to bag" data-action="add:${p.id}">${icon('plus',19)}</button>
- <button class="name" data-action="detail:${p.id}">${esc(p.name)}</button>${price(p)}</article>`).join('')}</div>
+ <button class="name" data-action="detail:${p.id}">${esc(p.name)}</button><div class="cardPrice">${price(p)}</div></article>`).join('')}</div>
  ${list.length?'':'<p>No products here yet.</p><button class="primary" data-action="home">Browse all products</button>'}`
  $('.sort select').value=sort
  document.querySelectorAll('article').forEach(a=>observer.observe(a))
@@ -127,13 +127,13 @@ function bag(){
  modal('Shopping bag',items().length?`${items().map(p=>`<div class="line">${photo(p)}<div>${esc(p.name)}<br><b>${money(p.price)}</b></div><div class="qty"><button data-action="decrease:${p.id}">${icon(p.q===1?'trash-2':'minus',15)}</button>${p.q}<button data-action="increase:${p.id}">${icon('plus',15)}</button></div></div>`).join('')}
  <h3>Total · ${money(total())}</h3><button class="primary" data-action="checkout">Checkout ${icon('arrow-right',18)}</button>`:'<p>Your bag is empty.</p><button class="primary" data-action="home">Continue shopping</button>')
 }
-const field=(label,key,value='',type='text',required=true)=>`<label>${label}<input name="${key}" type="${type}" value="${esc(value)}" ${required?'required':''} ${type==='number'?'step=".01" min="0.01"':''}></label>`
+const field=(label,key,value='',type='text',required=true)=>`<label>${label}<input name="${key}" type="${type}" value="${esc(value)}" ${required?'required':''} ${type==='number'?'step=".001" min="0.001"':''}></label>`
 function checkout(){
  modal('Checkout',`<p>Cash on delivery · ${money(total())}</p>${demo?'<p class="notice">Demo order only. Use sample details. Nothing will be shipped.</p>':''}<form id="checkout">${field('Full name','customer')}${field('Phone','phone','','tel')}${field('Shipping address, city and postal code','address')}<button class="primary">Place ${demo?'demo ':''}order</button></form>`)
 }
 async function place(e){
  e.preventDefault()
- const data={...Object.fromEntries(new FormData(e.target)),cart,total:total()}
+ const data={...Object.fromEntries(new FormData(e.target)),cart,currency,total:total()}
  e.submitter.disabled=true
  try{
  if(!demo)await api('order',data)
@@ -148,13 +148,13 @@ async function dashboard(t='Overview'){
  const result=await api('admin',{})
  if(mode!=='Dashboard'||!admin)return
  products=result.products;orders=result.orders;theme=result.design||defaults;header()
- const sales=orders.filter(o=>o.status==='Delivered').reduce((s,o)=>s+o.total,0)
+ const sales=orders.filter(o=>o.status==='Delivered'&&o.currency===currency).reduce((s,o)=>s+Math.round(o.total*1000),0)/1000
  main.innerHTML=`<section class="admin"><div class="row"><h2>Seller dashboard</h2><button class="link" data-action="password">Change password</button><button class="outline" data-action="signOut">Sign out</button></div>
  <div class="tabs">${['Overview','Products','Orders','Design'].map(n=>`<button class="${t===n?'active':''}" data-action="dashboard:${n}">${n}</button>`).join('')}</div>
- ${t==='Overview'?`<div class="stats"><div>Delivered sales<b>${money(sales)}</b></div><div>Orders<b>${orders.length}</b></div><div>Products<b>${products.length}</b></div></div><h3>Recent orders</h3>`:''}
+ ${t==='Overview'?`<div class="stats"><div>Delivered sales (TND)<b>${money(sales)}</b></div><div>Orders<b>${orders.length}</b></div><div>Products<b>${products.length}</b></div></div><h3>Recent orders</h3>`:''}
  ${t==='Design'?'<div id="studio"></div>':t==='Products'?`<div class="row"><button class="outline" data-action="importer">${icon('upload',17)} Import CSV</button><button class="primary" data-action="edit">+ Add product</button></div>
  ${products.map(p=>`<div class="line">${photo(p)}<div><b>${esc(p.name)}</b><br>${esc(p.category)}</div>${money(p.price)}<button aria-label="Edit" data-action="edit:${p.id}">${icon('pencil',18)}</button><button aria-label="Remove" data-action="removeProduct:${p.id}">${icon('trash-2',18)}</button></div>`).join('')}`:
- orders.slice(0,t==='Overview'?5:orders.length).map(o=>`<div class="line"><div><b>${esc(o.customer)}</b> · ${new Date(o.date).toLocaleDateString()}<p>${esc(o.phone)} · ${esc(o.address)}</p>${o.items.map(i=>esc(i.name)+' × '+i.q).join(', ')}</div><b>${money(o.total)}</b><select aria-label="Order status" data-status="${o.id}">${['Pending','Confirmed','Shipped','Delivered','Cancelled'].map(s=>`<option ${s===o.status?'selected':''}>${s}</option>`).join('')}</select></div>`).join('')||'<p>No orders yet.</p>'}
+ orders.slice(0,t==='Overview'?5:orders.length).map(o=>`<div class="line"><div><b>${esc(o.customer)}</b> · ${new Date(o.date).toLocaleDateString()}<p>${esc(o.phone)} · ${esc(o.address)}</p>${o.items.map(i=>esc(i.name)+' × '+i.q).join(', ')}</div><b>${o.currency===currency?money(o.total):Number(o.total).toFixed(2)+' USD'}</b><select aria-label="Order status" data-status="${o.id}">${['Pending','Confirmed','Shipped','Delivered','Cancelled'].map(s=>`<option ${s===o.status?'selected':''}>${s}</option>`).join('')}</select></div>`).join('')||'<p>No orders yet.</p>'}
  </section>`
  if(t==='Design'){
  const {studio}=await import('./studio.js')
@@ -172,7 +172,7 @@ async function saveProducts(next){
 function removeProduct(id){if(confirm('Remove this product from the store?'))saveProducts(products.filter(p=>p.id!==id))}
 function edit(id){
  const p=byId(id)||{}
- modal(id?'Edit product':'Add product',`<form>${field('Product name','name',p.name)}${field('Category','category',p.category)}${field('Price in USD','price',p.price,'number')}${field('Original price (optional)','old',p.old||'','number',false)}${field('Image URL or upload','image',p.image)}<input id="productUpload" type="file" accept="image/png,image/jpeg,image/webp">${field('Description','description',p.description,'text',false)}<button class="primary">Save product</button><div role="alert"></div></form>`)
+ modal(id?'Edit product':'Add product',`<form>${field('Product name','name',p.name)}${field('Category','category',p.category)}${field('Price in TND','price',p.price,'number')}${field('Original price in TND (optional)','old',p.old||'','number',false)}${field('Image URL or upload','image',p.image)}<input id="productUpload" type="file" accept="image/png,image/jpeg,image/webp">${field('Description','description',p.description,'text',false)}<button class="primary">Save product</button><div role="alert"></div></form>`)
  $('#productUpload').onchange=async e=>{
  const form=e.target.form
  form.querySelector('button').disabled=true
@@ -191,8 +191,8 @@ function edit(id){
  }
 }
 function normalize(row,id=uid()){
- const {name,category,image,description}=row,price=Number(row.price),old=Number(row.old||0)
- if(!name?.trim()||!category?.trim()||!image||!validImage(image)||!Number.isFinite(price)||price<=0||!Number.isFinite(old))throw Error('Check name, category, numeric prices and HTTPS image URL.')
+ const {name,category,image,description}=row,price=Number(String(row.price).replace(',','.')),old=Number(String(row.old||0).replace(',','.'))
+ if(!name?.trim()||!category?.trim()||!image||!validImage(image)||!validAmount(price)||price<=0||!validAmount(old))throw Error('Check name, category, TND prices with up to three decimal places and HTTPS image URL.')
  return {id,name:name.trim(),category:category.trim(),image,description,price,old}
 }
 async function importer(){
@@ -202,7 +202,7 @@ async function importer(){
   document.head.append(script)
  })
 
- modal('Import products',`<p>Choose a CSV from Ecomness or another supplier. Use a header row, prices in USD and public HTTPS image links. Products will be added to your catalog.</p><input id="file" type="file" accept=".csv"><form id="mapping"></form><p role="alert"></p>`)
+ modal('Import products',`<p>Choose a CSV from Ecomness or another supplier. Use a header row, prices in TND and public HTTPS image links. Products will be added to your catalog.</p><input id="file" type="file" accept=".csv"><form id="mapping"></form><p role="alert"></p>`)
  $('#file').onchange=e=>{
  if(!e.target.files[0])return
  $('#mapping').innerHTML=''
@@ -211,7 +211,7 @@ async function importer(){
  if(r.errors.length||!r.data.length){alert.textContent='Check the CSV format and header row.';return}
  alert.textContent=''
  const map={name:/name|title/i,category:/categor/i,price:/^price|sale price|selling price/i,image:/image|photo/i,old:/original|compare/i,description:/description/i}
- $('#mapping').innerHTML=Object.entries(map).map(([key,regex])=>`<label>${key==='old'?'Original price (optional)':key==='description'?'Description (optional)':key}<select name="${key}" ${['old','description'].includes(key)?'':'required'}><option value="">Choose column</option>${columns.map(c=>`<option ${regex.test(c)?'selected':''}>${esc(c)}</option>`).join('')}</select></label>`).join('')+`<button class="primary">Import ${r.data.length} products</button>`
+ $('#mapping').innerHTML=Object.entries(map).map(([key,regex])=>`<label>${key==='old'?'Original price in TND (optional)':key==='description'?'Description (optional)':key}<select name="${key}" ${['old','description'].includes(key)?'':'required'}><option value="">Choose column</option>${columns.map(c=>`<option ${regex.test(c)?'selected':''}>${esc(c)}</option>`).join('')}</select></label>`).join('')+`<button class="primary">Import ${r.data.length} products</button>`
  $('#mapping').onsubmit=async ev=>{
  ev.preventDefault();let line=1
  try{
