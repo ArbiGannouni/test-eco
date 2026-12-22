@@ -4,7 +4,15 @@ let pending=0
 let timer
 let busy=false
 let panel
-let enabled=false
+let currentUnlock
+const soundPreference='velnori-order-sound'
+const pushPreference='velnori-background-notifications'
+let enabled=localStorage.getItem(soundPreference)==='on'
+
+async function resumeSound(){
+ audio??=new AudioContext()
+ await audio.resume()
+}
 
 function ring(){
  const start=audio.currentTime
@@ -32,63 +40,97 @@ export function mountAlerts(root,api,openOrders){
  let registration
  let subscription
  let activating=false
+ let pushError=''
+ function showPushState(){
+  push.textContent=subscription?'Désactiver les notifications':'Activer les notifications'
+  push.setAttribute('aria-pressed',String(Boolean(subscription)))
+ }
+ async function getWorker(){
+  if(registration)return registration
+  registration=await navigator.serviceWorker.register('/admin-worker.js')
+  if(!registration.active)registration=await navigator.serviceWorker.ready
+  return registration
+ }
+ async function enablePush(){
+  const {key}=await api('push-key',{})
+  if(!key)throw Error('Notifications indisponibles.')
+  const bytes=Uint8Array.from(atob(key.replaceAll('-','+').replaceAll('_','/')+'='.repeat((4-key.length%4)%4)),c=>c.charCodeAt(0))
+  const worker=await getWorker()
+  const device=await worker.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:bytes})
+  try{await api('push-subscription',{subscription:device.toJSON()})}
+  catch(error){await device.unsubscribe();throw error}
+  subscription=device
+  localStorage.setItem(pushPreference,'on')
+ }
  async function prepare(){
   if(!('PushManager' in window)||!('Notification' in window)){
    push.textContent='Notifications indisponibles dans ce navigateur'
    push.disabled=true
    return
   }
-  registration=await navigator.serviceWorker.ready
-  subscription=await registration.pushManager.getSubscription()
-  if(subscription)push.textContent='Désactiver les notifications'
+  const worker=await getWorker()
+  subscription=await worker.pushManager.getSubscription()
+  showPushState()
+  if(Notification.permission!=='granted')return
+  if(subscription){
+   localStorage.setItem(pushPreference,'on')
+   await api('push-subscription',{subscription:subscription.toJSON()})
+  }else if(localStorage.getItem(pushPreference)==='on')await enablePush()
  }
- prepare().catch(()=>{})
+ push.disabled=true
+ push.textContent='Vérification des notifications…'
+ prepare().catch(error=>{pushError=error.message}).finally(()=>{
+  if(!('PushManager' in window)||!('Notification' in window))return
+  push.disabled=false
+  showPushState()
+  render()
+ })
  push.onclick=async()=>{
   push.disabled=true
   activating=true
+  pushError=''
   try{
-   if(!subscription&&await Notification.requestPermission()!=='granted')throw Error('Autorisez les notifications dans les réglages du téléphone.')
    if(subscription){
     await api('push-subscription',{subscription:subscription.toJSON(),remove:true})
+    localStorage.setItem(pushPreference,'off')
     await subscription.unsubscribe()
     subscription=null
-    push.textContent='Activer les notifications'
    }else{
-    const {key}=await api('push-key',{})
-    if(!key)throw Error('Notifications indisponibles.')
-    const bytes=Uint8Array.from(atob(key.replaceAll('-','+').replaceAll('_','/')+'='.repeat((4-key.length%4)%4)),c=>c.charCodeAt(0))
-    const worker=registration||await navigator.serviceWorker.register('/admin-worker.js').then(()=>navigator.serviceWorker.ready)
-    const device=await worker.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:bytes})
-    try{await api('push-subscription',{subscription:device.toJSON()})}
-    catch(error){await device.unsubscribe();throw error}
-    subscription=device
-    push.textContent='Désactiver les notifications'
+    if(await Notification.requestPermission()!=='granted')throw Error('Autorisez les notifications dans les réglages du téléphone.')
+    await enablePush()
    }
-  }catch(error){message.textContent=error.message}
-  finally{push.disabled=false;activating=false}
+  }catch(error){pushError=error.message}
+  finally{push.disabled=false;activating=false;showPushState();render()}
  }
  function render(){
   button.textContent=enabled?'Couper le son':'Activer le son'
   if(activating)return
-  message.textContent=pending?`${pending} nouvelle(s) commande(s)`:'Alertes quand le tableau de bord est ouvert'
+  message.textContent=pushError||(enabled&&audio?.state!=='running'?'Son mémorisé. Touchez l’écran pour le réactiver.':pending?`${pending} nouvelle(s) commande(s)`:'Alertes quand le tableau de bord est ouvert')
   open.hidden=!pending
  }
  button.onclick=async()=>{
   try{
-   if(enabled){enabled=false}
+   if(enabled&&audio?.state==='running'){enabled=false}
    else{
-    audio??=new AudioContext()
-    await audio.resume()
+    await resumeSound()
     enabled=true
     ring()
    }
+   localStorage.setItem(soundPreference,enabled?'on':'off')
    render()
   }catch{message.textContent='Son indisponible sur cet appareil.'}
  }
+ const unlock=event=>{
+  if(event.target.closest('[data-sound]')||!root.isConnected||!enabled||audio?.state==='running')return
+  resumeSound().then(render).catch(()=>{})
+ }
+ if(currentUnlock)document.removeEventListener('click',currentUnlock)
+ currentUnlock=unlock
+ document.addEventListener('click',unlock)
  open.onclick=()=>{pending=0;openOrders()}
  clearInterval(timer)
  async function poll(){
-  if(!root.isConnected){if(panel===root){clearInterval(timer);seen=undefined;pending=0}return}
+  if(!root.isConnected){document.removeEventListener('click',unlock);if(panel===root){clearInterval(timer);seen=undefined;pending=0}return}
   if(document.hidden||busy)return
   busy=true
   try{
@@ -97,7 +139,7 @@ export function mountAlerts(root,api,openOrders){
    if(seen){
     const count=orders.filter(o=>!seen.has(o.id)).length
     pending+=count
-    if(count&&enabled&&audio.state==='running')ring()
+    if(count&&enabled&&audio?.state==='running')ring()
    }
    seen=next
    if(root.isConnected)render()
