@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /
+Disallow: /commandes/
+Disallow: /api/
+Allow: /api/img-
+Allow: /api/store
+Disallow: /*?admin-app
+Disallow: /*?designer
+Sitemap: https://velnori.me/sitemap.xml

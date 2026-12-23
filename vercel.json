@@ -1,6 +1,15 @@
 {
   "outputDirectory": "public",
-  "rewrites": [{"source":"/produit/:id","destination":"/api/produit?id=:id"}],
+  "rewrites": [
+    {
+      "source": "/produit/:id",
+      "destination": "/api/produit?id=:id"
+    },
+    {
+      "source": "/sitemap.xml",
+      "destination": "/api/sitemap"
+    }
+  ],
   "functions": {
     "api/*.js": {
       "includeFiles": "public/catalog.json"
@@ -44,6 +53,114 @@
           "value": "public, max-age=86400, stale-while-revalidate=604800"
         }
       ]
+    },
+    {
+      "source": "/commandes/:path*",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        }
+      ]
+    },
+    {
+      "source": "/admin.webmanifest",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        }
+      ]
+    }
+  ],
+  "redirects": [
+    {
+      "source": "/",
+      "has": [
+        {
+          "type": "host",
+          "value": "velnori.vercel.app"
+        }
+      ],
+      "destination": "https://velnori.me/",
+      "permanent": true
+    },
+    {
+      "source": "/produit/:id",
+      "has": [
+        {
+          "type": "host",
+          "value": "velnori.vercel.app"
+        }
+      ],
+      "destination": "https://velnori.me/produit/:id",
+      "permanent": true
+    },
+    {
+      "source": "/sitemap.xml",
+      "has": [
+        {
+          "type": "host",
+          "value": "velnori.vercel.app"
+        }
+      ],
+      "destination": "https://velnori.me/sitemap.xml",
+      "permanent": true
+    },
+    {
+      "source": "/robots.txt",
+      "has": [
+        {
+          "type": "host",
+          "value": "velnori.vercel.app"
+        }
+      ],
+      "destination": "https://velnori.me/robots.txt",
+      "permanent": true
+    },
+    {
+      "source": "/",
+      "has": [
+        {
+          "type": "host",
+          "value": "test-eco-three.vercel.app"
+        }
+      ],
+      "destination": "https://velnori.me/",
+      "permanent": true
+    },
+    {
+      "source": "/produit/:id",
+      "has": [
+        {
+          "type": "host",
+          "value": "test-eco-three.vercel.app"
+        }
+      ],
+      "destination": "https://velnori.me/produit/:id",
+      "permanent": true
+    },
+    {
+      "source": "/sitemap.xml",
+      "has": [
+        {
+          "type": "host",
+          "value": "test-eco-three.vercel.app"
+        }
+      ],
+      "destination": "https://velnori.me/sitemap.xml",
+      "permanent": true
+    },
+    {
+      "source": "/robots.txt",
+      "has": [
+        {
+          "type": "host",
+          "value": "test-eco-three.vercel.app"
+        }
+      ],
+      "destination": "https://velnori.me/robots.txt",
+      "permanent": true
     }
   ]
 }

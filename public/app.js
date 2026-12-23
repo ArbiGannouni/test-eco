@@ -1,5 +1,13 @@
+import {translate} from './arabic.js'
+const arabic=localStorage.getItem('velnori-language')==='ar'
+if(arabic){
+ const translations=new MutationObserver(records=>{
+  for(const record of records)translate(record.target)
+ })
+ translations.observe(document.body,{childList:true,subtree:true})
+}
 import {localities} from './localities.js'
-import {matchesProduct,availability,regions,pages,retail,statuses,costs,day,number,margin} from './commerce.js'
+import {variantName,availableStock,estimate,sources,matchesProduct,availability,regions,pages,retail,statuses,costs,day,number,margin} from './commerce.js'
 import {mountAlerts} from './alerts.js'
 let settings={},adminData={},rawProducts=[]
 const frenchTheme=t=>({bannerInterval:defaults.bannerInterval,...t,title:t.title==='Shop everyday essentials'?'Les essentiels du quotidien':t.title,heading:t.heading==='Trending now'?'Tendances du moment':t.heading})
@@ -15,9 +23,37 @@ const uid=()=>crypto.randomUUID()
 let products=[],orders=[],demo=true,admin=false,slide=0,category='',mode='Shop',query='',sort='',tab='Overview',timer
 let cart=get('bag',{}),likes=get('likes',[])
 const byId=id=>products.find(p=>p.id===id)
-const items=()=>products.filter(p=>cart[p.id]).map(p=>({...p,q:cart[p.id]}))
-const total=()=>orderTotal(items())
-const price=p=>`<b>${money(p.price)}</b> ${p.old>p.price?`<s>${money(p.old)}</s>`:''}`
+const origin='https://velnori.me'
+function canonical(path='/'){
+ $('link[rel=canonical]').href=origin+path
+ $('meta[property="og:url"]').content=origin+path
+}
+let source='direct'
+function measure(event){
+ if(admin||demo||window!==parent||location.hash==='#dashboard'||location.hash.startsWith('#suivi'))return
+ try{
+  const incoming=new URLSearchParams(location.search).get('utm_source')?.toLowerCase()
+  source=sessionStorage.getItem('source')||(sources.includes(incoming)?incoming:'direct')
+  sessionStorage.setItem('source',source)
+  const key='measured-'+day()+'-'+event
+  if(sessionStorage.getItem(key))return
+  sessionStorage.setItem(key,'1')
+  api('visit',{event,source}).catch(()=>sessionStorage.removeItem(key))
+ }catch{}
+}
+function selection(key){
+ const [id,sku]=key.split('~'),p=byId(id)
+ if(!p)return
+ if(!p.variants?.length)return sku?undefined:p
+ const v=p.variants.find(v=>v.sku===sku)
+ return v&&{...p,id:key,stock:v.stock,name:p.name+' · '+variantName(v),sku:v.sku}
+}
+const items=(basket=cart)=>Object.entries(basket).flatMap(([id,q])=>{
+ const p=selection(id)
+ return p?[{...p,q}]:[]
+})
+const total=basket=>orderTotal(items(basket))
+const price=p=>`<b>${money(p.price)}</b> ${p.onSale&&p.old>p.price?`<s>${money(p.old)}</s>`:''}`
 const photo=(p,full=false)=>{
  const src=full?p.image:p.image.replace(/^\/images\/(?=\d+\.webp$)/,'/thumbs/')
  return `<img decoding="async" ${full?'fetchpriority="high"':'loading="lazy"'} src="${esc(src)}" alt="${esc(p.name)}">`
@@ -44,7 +80,10 @@ function logo(){
 }
 function header(){
  footer()
+ canonical()
  const storefront=mode!=='Dashboard'
+ document.documentElement.lang=arabic&&storefront?'ar':'fr'
+ document.documentElement.dir=arabic&&storefront?'rtl':'ltr'
  document.body.classList.toggle('store',storefront)
  document.body.classList.toggle('still',storefront&&!theme.motion)
  document.title=theme.name+' — '+(storefront?theme.title:'Administration')
@@ -54,6 +93,11 @@ function header(){
  $('#announcement')?.remove()
  if(storefront){
  const bar=document.createElement('div');bar.id='announcement';bar.textContent=[theme.announcement,!fee()?'Livraison incluse':'','Paiement à la livraison'].filter(Boolean).join(' · ')
+ const language=document.createElement('button')
+ language.id='language'
+ language.textContent=arabic?'FR':'العربية'
+ language.onclick=()=>{localStorage.setItem('velnori-language',arabic?'fr':'ar');location.reload()}
+ bar.append(language)
  $('header').before(bar)
  }
  $('#bar').innerHTML=`<button class="brand" data-action="home">${logo()}</button>
@@ -67,7 +111,7 @@ function header(){
 }
 function counts(){$('#count').textContent=items().reduce((n,i)=>n+i.q,0);$('#liked').hidden=!products.some(p=>likes.includes(p.id))}
 function menu(){modal('Menu',`<div class="stack"><button data-action="home">Boutique</button><button data-action="chooseCategory">Catégories</button>${products.some(p=>p.onSale)?'<button data-action="browse:Deals">Promotions</button>':''}${admin?`<button data-action="admin">Administration</button>`:''}</div>`)}
-function home(){popup.close();history.replaceState(null,'','/');mode='Shop';category=query=sort='';shop();scrollTo(0,0)}
+function home(){$('meta[name=robots]')?.remove();popup.close();history.replaceState(null,'','/');mode='Shop';category=query=sort='';shop();scrollTo(0,0)}
 function browse(m,c=''){popup.close();history.replaceState(null,'','/');mode=m;category=c;query=sort='';shop();$('#catalog').scrollIntoView()}
 const categories=()=>[...new Set(products.map(p=>p.category))]
 function cats(){
@@ -78,9 +122,28 @@ function cats(){
  }).join('')
 }
 function chooseCategory(){modal('Parcourir les catégories',`<div class="cats">${cats()}</div><button class="primary" data-action="home">Tous les produits</button>`)}
+let shopFilter={}
 function shop(){
  header()
- main.innerHTML=`<section id="hero"></section>${theme.showCategories?'<div class="cats">'+cats()+'</div>':''}<section id="catalog"></section>`
+ main.innerHTML=`<section id="hero"></section>${theme.showCategories?'<div class="cats">'+cats()+'</div>':''}<details class="refine"><summary>Filtrer les produits</summary>
+ <div class="filterBar"><label>Catégorie<select id="categoryFilter"><option value="">Toutes</option>${categories().map(c=>`<option>${esc(c)}</option>`).join('')}</select></label>
+ <label>Prix minimum<input id="minimum" type="number" min="0" step="0.001" inputmode="decimal"></label>
+ <label>Prix maximum<input id="maximum" type="number" min="0" step="0.001" inputmode="decimal"></label>
+ <label>Disponibilité<select id="available"><option value="">Toutes</option><option value="yes">En stock</option><option value="no">Épuisé</option><option value="unknown">À confirmer</option></select></label>
+ <button class="outline" id="clearFilters">Réinitialiser</button></div></details>
+ <section id="catalog"></section>
+ <section class="faq"><h2>Questions fréquentes</h2>
+ <details><summary>Quand vais-je recevoir ma commande ?</summary><p>${delivery()}</p></details>
+ <details><summary>Comment payer ?</summary><p>Payez à la livraison. Le prix affiché inclut la livraison en Tunisie.</p></details>
+ <details><summary>Comment suivre ou retourner ma commande ?</summary><p>Utilisez votre <a href="/#suivi">lien de suivi privé</a> ou consultez les <a href="/#retours">conditions de retour</a>.</p></details></section>`
+ shopFilter={}
+ $('#categoryFilter').value=category
+ $('.refine').oninput=()=>{
+  category=$('#categoryFilter').value
+  shopFilter={min:$('#minimum').value,max:$('#maximum').value,available:$('#available').value}
+  grid()
+ }
+ $('#clearFilters').onclick=()=>{category='';shop();$('.refine').open=true}
  hero();grid()
 }
 const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)')
@@ -152,11 +215,13 @@ const observer=new IntersectionObserver(entries=>entries.forEach(e=>{if(e.isInte
 function grid(){
  observer.disconnect()
  let list=products.filter(p=>(!category||category===p.category)&&(mode!=='Deals'||p.onSale)&&(mode!=='Wishlist'||likes.includes(p.id))&&matchesProduct(p,query))
+ const {min,max,available}=shopFilter
+ list=list.filter(p=>(!min||p.price>=Number(min))&&(!max||p.price<=Number(max))&&(!available||(p.stock==null?'unknown':p.stock?'yes':'no')===available))
  if(sort)list.sort((a,b)=>sort==='low'?a.price-b.price:b.price-a.price)
  $('#catalog').innerHTML=`<div class="row"><h2>${query?'Résultats de recherche':esc(category)|| (mode==='Shop'?esc(theme.heading):labels[mode])}</h2>
  ${mode!=='Shop'||query?'<button class="link" data-action="home">Tout afficher</button>':''}
  <label class="sort">${icon('sliders-horizontal',16)}<select aria-label="Trier les produits" data-sort><option value="">Sélection</option><option value="low">Prix croissant</option><option value="high">Prix décroissant</option></select>${icon('chevron-down',15)}</label></div>
- <div class="grid">${list.map(p=>`<article><button class="picture" data-action="detail:${p.id}">${photo(p)}${theme.showDiscounts&&p.old>p.price?`<span class="badge">-${Math.round((1-p.price/p.old)*100)}%</span>`:''}</button>
+ <div class="grid">${list.map(p=>`<article><button class="picture" data-action="detail:${p.id}">${photo(p)}${theme.showDiscounts&&p.onSale&&p.old>p.price?`<span class="badge">-${Math.round((1-p.price/p.old)*100)}%</span>`:''}</button>
  <button aria-pressed="${likes.includes(p.id)}" aria-label="${likes.includes(p.id)?'Retirer des':'Ajouter aux'} favoris · ${esc(p.name)}"  class="save ${likes.includes(p.id)?'loved':''}" data-action="like:${p.id}">${icon('heart',18)}</button>
  <button class="add" ${p.stock===0?'disabled':''} aria-label="Ajouter au panier" data-action="add:${p.id}">${icon('plus',19)}</button>
  <button class="name" data-action="detail:${p.id}">${esc(p.name)}</button><span class="stock">${availability(p)}</span><div class="cardPrice">${price(p)}</div></article>`).join('')}</div>
@@ -173,29 +238,73 @@ function delivery(){
 function detail(id){
  const p=byId(id)
  if(!p)return toast('Produit indisponible')
+ measure('product')
  const path='/produit/'+id
  if(location.pathname!==path)history.pushState({product:id},'',path)
+ canonical(path)
  document.title=p.name+' · '+theme.name
  const photos=[...new Set([p.image,...(p.gallery||[])])]
- const gallery=`<div class="gallery">${photos.map((src,i)=>`<button aria-label="Photo ${i+1}" data-photo="${i}" aria-pressed="${i===0}"><img src="${esc(src)}" alt=""></button>`).join('')}<button data-photo="zoom" aria-pressed="false">Zoom +</button>${p.video?'<button data-photo="video" aria-pressed="false">▶ Vidéo</button>':''}</div>`
+ const related=products.filter(x=>x.id!==id&&x.stock!==0).sort((a,b)=>Number(b.category===p.category)-Number(a.category===p.category)||Math.abs(a.price-p.price)-Math.abs(b.price-p.price)).slice(0,3)
+ const gallery=`<div class="gallery">${photos.map((src,i)=>`<button aria-label="Photo ${i+1}" data-photo="${i}" aria-pressed="${i===0}"><img loading="lazy" decoding="async" src="${esc(src)}" alt=""></button>`).join('')}<button data-photo="zoom" aria-pressed="false">Zoom +</button>${p.video?'<button data-photo="video" aria-pressed="false">▶ Vidéo</button>':''}</div>`
  modal(p.name,`<div class="preview">${photo(p,true)}</div>${gallery}
  <div class="row"><h3>${price(p)}</h3><button class="outline" id="share">Partager</button></div>
  ${p.sku?`<small>Réf. SKU · ${esc(p.sku)}</small>`:''}
  <p>${esc(p.sku?(description(p)||'').replace(/\s*Réf\.\s*ENP-[A-Z0-9]+$/i,''):description(p))}</p>
  ${p.specs?`<details open><summary>Caractéristiques</summary><ul>${p.specs.split('\n').filter(Boolean).map(s=>'<li>'+esc(s)+'</li>').join('')}</ul></details>`:''}
  <p>${availability(p)} · ${fee()?'Livraison par commande '+money(fee()):'Livraison incluse'} · Paiement à la livraison</p><p>${delivery()}</p>
- <button class="primary" ${p.stock===0?'disabled':''} data-action="increase:${id}">${icon('shopping-bag',19)} Ajouter au panier</button>`)
+ <div class="purchase">
+ ${p.variants?.length?`<label>Couleur / taille<select id="option">${p.variants.map(v=>`<option value="${esc(v.sku)}" ${!v.stock?'disabled':''}>${esc(variantName(v))} · ${esc(v.sku)}${!v.stock?' · Épuisé':''}</option>`).join('')}</select></label>`:''}
+ <label>Quantité<input id="units" type="number" min="1" step="1" required value="1"></label>
+ <button id="buyNow" class="primary">Commander maintenant</button>
+ <button class="outline" id="toCart">${icon('shopping-bag',19)} Ajouter au panier</button></div>
+ ${related.length?'<h3>Produits similaires</h3><div class="similar">'+related.map(x=>`<button data-action="detail:${x.id}">${photo(x)}${esc(x.name)}<b>${money(x.price)}</b></button>`).join('')+'</div>':''}`)
+ const option=$('#option'),units=$('#units')
+ const chosen=()=>option?selection(id+'~'+option.value):p
+ function refreshUnits(){
+  const row=chosen()
+  units.max=Math.min(99,row?.stock??99)
+  units.value='1'
+  units.disabled=$('#buyNow').disabled=$('#toCart').disabled=!row||row.stock===0
+ }
+ if(option)option.onchange=refreshUnits
+ refreshUnits()
+ $('#buyNow').onclick=()=>{
+  if(!units.reportValidity())return
+  measure('cart')
+  checkout({[chosen().id]:Number(units.value)})
+ }
+ $('#toCart').onclick=()=>{
+  if(!units.reportValidity())return
+  if(add(chosen().id,Number(units.value)))bag()
+ }
+ let selected=0
  const galleryBox=$('.gallery')
  if(galleryBox)galleryBox.onclick=e=>{
   const btn=e.target.closest('[data-photo]')
   if(!btn)return
   for(const child of galleryBox.children)child.setAttribute('aria-pressed',String(child===btn))
   const index=btn.dataset.photo
-  $('.preview').classList.toggle('zoomed',index==='zoom')
-  $('.preview').innerHTML=index==='video'?`<video controls playsinline preload="metadata" src="${esc(p.video)}"></video>`:photo({...p,image:index==='zoom'?p.image:photos[index]},true)
+  if(index!=='zoom')selected=index==='video'?photos.length:Number(index)
+  if(index==='zoom'&&selected>=photos.length)selected=0
+  const zoom=index==='zoom'&&!$('.preview').classList.contains('zoomed')
+  $('.preview').classList.toggle('zoomed',zoom)
+  galleryBox.querySelector('[data-photo=zoom]').textContent=zoom?'Zoom −':'Zoom +'
+  if(index==='zoom'&&!zoom)return galleryBox.querySelector('[data-photo="'+selected+'"]').click()
+
+  $('.preview').innerHTML=index==='video'?`<video controls playsinline preload="metadata" src="${esc(p.video)}"></video>`:photo({...p,image:photos[selected]},true)
+ }
+ const preview=$('.preview')
+ let start
+ preview.ontouchstart=e=>{start=e.touches.length===1?e.touches[0]:null}
+ preview.ontouchend=e=>{
+  if(!start||preview.classList.contains('zoomed')||e.target.tagName==='VIDEO')return
+  const dx=e.changedTouches[0].clientX-start.clientX,dy=e.changedTouches[0].clientY-start.clientY
+  if(Math.abs(dx)<40||Math.abs(dx)<=Math.abs(dy))return
+  const media=[...galleryBox.querySelectorAll('button:not([data-photo=zoom])')]
+  media[(selected+(dx<0?1:-1)+media.length)%media.length]?.click()
  }
  $('#share').onclick=async()=>{
-  const url=location.origin+path
+  const url=origin+path
   try{if(navigator.share)return await navigator.share({title:p.name,url})}catch(e){if(e.name==='AbortError')return}
   try{await navigator.clipboard.writeText(url);$('#share').textContent='Lien copié'}catch{prompt('Copier ce lien',url)}
  }
@@ -205,28 +314,37 @@ popup.addEventListener('close',()=>{
  popup.querySelector('video')?.pause()
  if(location.pathname.startsWith('/produit/')&&!location.hash){
   history.replaceState(null,'','/')
+  canonical()
   document.title=theme.name+' — '+theme.title
  }
 })
 function add(id,n=1){
- if(n>0&&(cart[id]||0)>=Math.min(99,byId(id)?.stock??99)){toast('Quantité indisponible');return}
- cart[id]=Math.min(99,(cart[id]||0)+n);if(!cart[id])delete cart[id];set('bag',cart);counts();if(!popup.open)toast('Ajouté au panier')}
+ if(byId(id)?.variants?.length){detail(id);return}
+ if(n>0&&(cart[id]||0)+n>Math.min(99,selection(id)?.stock??99)){toast('Quantité indisponible');return}
+ if(n>0)measure('cart')
+ cart[id]=Math.min(99,(cart[id]||0)+n);if(!cart[id])delete cart[id];set('bag',cart);counts();if(!popup.open)toast('Ajouté au panier');return true}
 function bag(){
+ const missing=Object.keys(cart).filter(key=>!selection(key))
+ if(missing.length){
+  for(const key of missing)delete cart[key]
+  set('bag',cart);counts()
+  toast('Un article indisponible a été retiré du panier.')
+ }
  modal('Panier',items().length?`${items().map(p=>`<div class="line">${photo(p)}<div>${esc(p.name)}<br><b>${money(p.price)}</b><br>${availability(p)}</div><div class="qty"><button aria-label="Retirer" data-action="decrease:${p.id}">${icon(p.q===1?'trash-2':'minus',15)}</button>${p.q}<button aria-label="Ajouter" ${p.q>=(p.stock??99)?'disabled':''} data-action="increase:${p.id}">${icon('plus',15)}</button></div></div>`).join('')}
  ${summary()}${items().some(p=>p.stock!=null&&p.q>p.stock)?'<p role="alert">Réduisez la quantité ou retirez le produit indisponible.</p>':''}<button class="primary" ${demo||items().some(p=>p.stock!=null&&p.q>p.stock)?'disabled':''} data-action="checkout">${demo?'Commandes indisponibles':'Commander'} ${icon('arrow-right',18)}</button>`:'<p>Votre panier est vide.</p><button class="primary" data-action="home">Continuer mes achats</button>')
 }
 const field=(label,key,value='',type='text',required=true)=>`<label>${label}<input name="${key}" type="${type}" value="${esc(value)}" ${required?'required':''} ${type==='number'?'step=".001" min="0.001"':''}></label>`
 const fee=()=>settings.fee||0
-const due=()=>Math.round((total()+fee())*1000)/1000
-function summary(){
- return `<div class="receipt"><span>Articles</span><b>${money(total())}</b><span>Livraison</span><b>${fee()?money(fee()):'Incluse'}</b><strong>Total à payer</strong><strong>${money(due())}</strong></div>`
+const due=basket=>Math.round((total(basket)+fee())*1000)/1000
+function summary(basket=cart){
+ return `<div class="receipt"><span>Articles</span><b>${money(total(basket))}</b><span>Livraison</span><b>${fee()?money(fee()):'Incluse'}</b><strong>Total à payer</strong><strong>${money(due(basket))}</strong></div>`
 }
-function checkout(){
- if(!items().length||demo)return toast('Les commandes sont momentanément indisponibles.')
+function checkout(basket=cart){
+ if(!items(basket).length||demo)return toast('Les commandes sont momentanément indisponibles.')
  const regionsList=regions.map(r=>`<option>${r}</option>`).join('')
  modal('Votre commande',`<form id="checkout">
- <div>${items().map(p=>`<div class="line">${photo(p)}<div>${esc(p.name)}<br><b>${money(p.price)}</b></div><label>Quantité<input aria-label="Quantité de ${esc(p.name)}" type="number" data-quantity="${p.id}" required min="1" max="${Math.min(99,p.stock??99)}" value="${p.q}"></label></div>`).join('')}</div>
- <div id="summary">${summary()}</div>
+ <div>${items(basket).map(p=>`<div class="line">${photo(p)}<div>${esc(p.name)}<br><b>${money(p.price)}</b></div><label>Quantité<input aria-label="Quantité de ${esc(p.name)}" type="number" data-quantity="${p.id}" required min="1" max="${Math.min(99,p.stock??99)}" value="${p.q}"></label></div>`).join('')}</div>
+ <div id="summary">${summary(basket)}</div>
  <strong>Paiement à la livraison</strong><div>${delivery()}</div>
  <label>Nom et prénom<input autocomplete="name" name="customer" maxlength="120" required></label>
  <label>Téléphone<input type="tel" autocomplete="tel" name="phone" placeholder="+216 XX XXX XXX" maxlength="30" required></label>
@@ -236,6 +354,7 @@ function checkout(){
  <div>En validant, vous acceptez les <a href="/#cgv" target="_blank" rel="noopener">conditions de vente</a>. <a href="/#retours" target="_blank" rel="noopener">Retours</a> · <a href="/#confidentialite" target="_blank" rel="noopener">Confidentialité</a></div>
  <span role="alert"></span><button class="primary">Confirmer la commande</button></form>`)
  const checkoutForm=$('#checkout')
+ checkoutForm.basket=basket
  checkoutForm.elements.region.onchange=()=>{
   const cities=localities[checkoutForm.elements.region.value]||[]
   checkoutForm.elements.city.innerHTML='<option value="">Choisir une ville</option>'+cities.map(city=>'<option>'+esc(city)+'</option>').join('')
@@ -243,8 +362,8 @@ function checkout(){
  $('#checkout').oninput=e=>{
   const input=e.target
   if(input.dataset.quantity&&input.validity.valid){
-   cart[input.dataset.quantity]=Number(input.value)
-   set('bag',cart);counts();$('#summary').innerHTML=summary()
+   basket[input.dataset.quantity]=Number(input.value)
+   if(basket===cart){set('bag',cart);counts()};$('#summary').innerHTML=summary(basket)
   }
  }
 }
@@ -252,18 +371,22 @@ async function place(e){
  e.preventDefault()
  const form=e.target,button=form.querySelector('button')
  if(button.disabled||demo)return
- const data={...Object.fromEntries(new FormData(form)),cart,currency,fee:fee(),total:due()}
- const fingerprint=JSON.stringify([cart,data.total])
- const pending=get('pendingOrder',{})
- const requestId=pending.fingerprint===fingerprint?pending.requestId:uid()
- set('pendingOrder',{requestId,fingerprint})
+ const basket=form.basket
+ const data={...Object.fromEntries(new FormData(form)),cart:basket,source,currency,fee:fee(),total:due(basket)}
+ const fingerprint=JSON.stringify([basket,data.total])
+ // Keep personal details out of persistent storage while separating different checkouts.
  button.disabled=true
  try{
+  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(data)))
+  const identity=Array.from(new Uint8Array(digest)).join('-')
+  const pending=get('pendingOrder',{})
+  const requestId=pending.identity===identity?pending.requestId:uid()
+  set('pendingOrder',{requestId,identity})
   const result=await api('order',{...data,requestId})
   localStorage.removeItem('pendingOrder')
-  const lines=items().map(p=>`<p>${p.q} × ${esc(p.name)} · ${money(p.q*p.price)}</p>`).join('')
-  const view=summary()
-  cart={};set('bag',cart);counts()
+  const lines=items(basket).map(p=>`<p>${p.q} × ${esc(p.name)} · ${money(p.q*p.price)}</p>`).join('')
+  const view=summary(basket)
+  if(basket===cart){cart={};set('bag',cart);counts()}
   set('lastOrder',result.id)
   modal('Commande reçue',`<h3>${esc(result.number)}</h3><p>Nous vous contacterons pour confirmer la livraison.</p>${lines}${view}<a class="primary" href="/#suivi/${result.id}">Suivre ma commande</a><p>Conservez le lien de suivi. Il est privé.</p>`)
   api('store').then(data=>{products=data.products;settings=data.settings;if($('#catalog'))grid()})
@@ -273,8 +396,8 @@ async function place(e){
    const fresh=await api('store')
    products=fresh.products;settings=fresh.settings
    if($('#catalog'))grid()
-   if(fingerprint!==JSON.stringify([cart,due()])||items().some(p=>p.stock!=null&&p.stock<p.q)||items().length!==Object.keys(cart).length){
-    bag()
+   if(fingerprint!==JSON.stringify([basket,due(basket)])||items(basket).some(p=>p.stock!=null&&p.stock<p.q)||items(basket).length!==Object.keys(basket).length){
+    if(basket===cart)bag();else detail(Object.keys(basket)[0].split('~')[0])
     popup.querySelector('.row').insertAdjacentHTML('afterend','<p role="alert">Le prix ou la disponibilité a changé. Vérifiez le panier.</p>')
    }
   }catch{}
@@ -285,7 +408,7 @@ function whatsapp(){
  return settings.whatsapp?`<a class="support" href="https://wa.me/${esc(settings.whatsapp)}?text=Bonjour%20Velnori" target="_blank" rel="noopener noreferrer">WhatsApp</a>`:''
 }
 function footer(){
- $('#links').innerHTML=`<a href="#suivi">Suivi de commande</a>${Object.entries(pages).map(([id,title])=>`<a href="#${id}">${title}</a>`).join('')}${settings.tiktok?`<a href="${esc(settings.tiktok)}" target="_blank" rel="noopener noreferrer">TikTok</a>`:''}${whatsapp()}`
+ $('#links').innerHTML=`<a href="#suivi">Suivi de commande</a>${Object.entries(pages).map(([id,title])=>`<a href="#${id}">${title}</a>`).join('')}${['Facebook','Instagram','TikTok'].map(label=>{const url=settings[label.toLowerCase()];return url?`<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${label}</a>`:''}).join('')}${whatsapp()}`
 }
 function info(key,id){
  popup.close();mode='Info';query='';header();scrollTo(0,0)
@@ -294,7 +417,7 @@ function info(key,id){
  const texts={
  livraison:`Livraison en Tunisie. ${fee()?'Frais par commande : '+money(fee())+'.':'Les frais de livraison sont inclus dans les prix affichés.'} Vous payez à la réception. Nous confirmons la disponibilité, l’adresse et le délai par téléphone avant l’expédition. Consultez votre lien de suivi pour connaître le dernier statut communiqué par la boutique.`,
  retours:'Pour demander un retour, écrivez-nous sur WhatsApp ou contactez-nous par téléphone en indiquant votre numéro de commande. Dites-nous si vous souhaitez vous rétracter ou si le produit présente un problème. Conservez une preuve de votre demande et de votre envoi. Contactez-nous pour connaître l’adresse de retour et le mode de remboursement.',
- confidentialite:'Nous utilisons vos nom, téléphone, adresse et articles commandés pour confirmer, livrer et suivre votre commande et traiter les retours. Les données nécessaires à la livraison peuvent être communiquées au fournisseur et au transporteur. La boutique est hébergée par Vercel et utilise Neon pour les commandes. Le panier, les favoris et le dernier lien de suivi sont conservés dans votre navigateur. Nous comptons les visites par session sans enregistrer votre identité dans les statistiques de visites. WhatsApp est un service externe accessible à votre initiative. Contactez-nous pour demander l’accès, la correction ou la suppression de vos données, sous réserve des obligations légales de conservation.',
+ confidentialite:'Nous utilisons vos nom, téléphone, adresse et articles commandés pour confirmer, livrer et suivre votre commande et traiter les retours. Les données nécessaires à la livraison peuvent être communiquées au fournisseur et au transporteur. La boutique est hébergée par Vercel et utilise Neon pour les commandes. Le panier, les favoris et le dernier lien de suivi sont conservés dans votre navigateur. Nous comptons les visites, les consultations de produits et les intentions d’achat par session, sans identifiant personnel dans ces compteurs. Nous conservons aussi la source de campagne avec la commande (TikTok, Facebook, Instagram ou trafic direct et autres). La protection contre les abus utilise temporairement une empreinte de connexion. WhatsApp est un service externe accessible à votre initiative. Contactez-nous pour demander l’accès, la correction ou la suppression de vos données, sous réserve des obligations légales de conservation.',
  cgv:'Les prix sont en dinars tunisiens. Le récapitulatif indique les quantités, les frais éventuels et le total avant validation. Le paiement se fait à la livraison. La commande est soumise à confirmation de disponibilité et de livraison par téléphone. Pour demander une modification ou une annulation, contactez-nous rapidement avec la référence. Les conditions de retour et les garanties prévues par la loi restent applicables.'
  }
  main.innerHTML=`<section class="info"><button data-action="home">← Boutique</button><h1>${title}</h1><div id="pageText"></div><p>${esc([settings.seller||theme.name,settings.sellerAddress].filter(Boolean).join(' · '))}${settings.whatsapp?` · <a href="tel:+${esc(settings.whatsapp)}">+${esc(settings.whatsapp)}</a>`:''}</p>${whatsapp()}</section>`
@@ -320,28 +443,26 @@ function info(key,id){
  box.textContent='Recherche de votre commande…'
  api('track',{id}).then(o=>{
  box.innerHTML=`<h3>${esc(o.number)} · ${statuses[o.status]}</h3>${o.history.map(h=>`<p>${new Date(h.date).toLocaleString('fr-FR',{timeZone:'Africa/Tunis'})} — ${statuses[h.status]}</p>`).join('')}<p>${esc(o.carrier)} ${esc(o.tracking)}</p><button class="outline" id="copyLink">Copier le lien privé</button>`
- $('#copyLink')?.addEventListener('click',async()=>{await navigator.clipboard.writeText(location.href);toast('Lien copié')})
+ $('#copyLink')?.addEventListener('click',async()=>{await navigator.clipboard.writeText(origin+'/'+location.hash);toast('Lien copié')})
  }).catch(()=>{box.textContent='Commande introuvable. Vérifiez le lien ou contactez le service client.'})
 }
 const tabs={Overview:'Vue d’ensemble',Orders:'Commandes',Products:'Produits',Categories:'Catégories',Design:'Design',Settings:'Réglages'}
-let filters={search:'',status:'',from:'',to:'',sent:'',archive:'active'}
+let filters={kind:'real',search:'',status:'',from:'',to:'',sent:'',archive:'active'}
 const statusOptions=status=>Object.entries(statuses).map(([k,s])=>`<option value="${k}" ${status===k?'selected':''}>${s}</option>`).join('')
 const amountField=(label,k,v)=>`<label>${label}<input type="number" name="${k}" value="${esc(v)}" min="0" step="0.001"></label>`
+import {insights} from './insights.js'
 function overview(){
- const salesOrders=orders.filter(o=>!o.test)
- const done=salesOrders.filter(o=>o.currency===currency&&o.status==='Delivered')
- const final=salesOrders.filter(o=>o.currency===currency&&['Delivered','Returned','Cancelled'].includes(o.status))
- const known=final.filter(o=>margin(o)!==null)
- const visits=adminData.visits
- const cards=[['Visites',visits],['Commandes',salesOrders.length],['Conversion',visits?(100*salesOrders.filter(o=>o.requestId).length/visits).toFixed(1)+' %':'—'],['CA livré',money(done.reduce((s,o)=>s+o.total,0))],['Bénéfice renseigné',known.length?money(known.reduce((s,o)=>s+margin(o),0)):'—'],['Coûts à compléter',final.length-known.length]]
- return `<div class="stats">${cards.map(([k,v])=>`<div>${k}<b>${v}</b></div>`).join('')}</div><p>Conversion = commandes depuis la mise en place du suivi ÷ visites par session. Les montants portent sur les commandes en TND. Le bénéfice exclut les commandes sans coûts complets.</p><p>${orders.length-salesOrders.length} commande(s) de test exclue(s). Les visites restent comptées par session.</p>
+ return `<div class="filterBar" id="period"><label>Du<input id="from" type="date"></label><label>Au<input id="to" type="date"></label></div>
+ <div id="insights">${insights(adminData,esc)}</div>
+ <p>${orders.filter(o=>o.test).length} commande(s) de test exclue(s).</p>
+ <p>${rawProducts.filter(low).length} article(s) en stock faible.</p>
  <p>${rawProducts.filter(p=>p.stock==null).length} stocks et ${rawProducts.filter(p=>p.cost==null).length} coûts fournisseur à compléter. <button class="link" data-action="dashboard:Products">Gérer le catalogue</button></p>
  ${adminData.deliveryCost==null?'<p>Coût de livraison à renseigner dans les <button class="link" data-action="dashboard:Settings">réglages</button>.</p>':''}
  <h3>Dernières commandes</h3>`
 }
 function filtered(){
  const f=filters
- return orders.filter(o=>(f.archive==='all'||Boolean(o.archived)===(f.archive==='archived'))&&(!f.status||o.status===f.status)&&(!f.from||day(o.date)>=f.from)&&(!f.to||day(o.date)<=f.to)&&(!f.sent||Boolean(o.sent)===(f.sent==='yes'))&&[number(o),o.customer,o.phone,o.city,o.region,...o.items.map(i=>i.name)].join(' ').toLowerCase().includes(f.search.trim().toLowerCase()))
+ return orders.filter(o=>(f.kind==='all'||!!o.test===(f.kind==='test'))&&(f.archive==='all'||Boolean(o.archived)===(f.archive==='archived'))&&(!f.status||o.status===f.status)&&(!f.from||day(o.date)>=f.from)&&(!f.to||day(o.date)<=f.to)&&(!f.sent||Boolean(o.sent)===(f.sent==='yes'))&&[number(o),o.customer,o.phone,o.city,o.region,...o.items.map(i=>i.name)].join(' ').toLowerCase().includes(f.search.trim().toLowerCase()))
 }
 function orderList(list){
  return list.map(o=>`<div class="line order"><div><b>${number(o)} · ${esc(o.customer)}</b><p>${new Date(o.date).toLocaleString('fr-FR',{timeZone:'Africa/Tunis'})} · ${esc(o.phone)} · ${esc(o.city)}</p>${o.items.map(i=>esc(i.name)+' × '+i.q).join(', ')}<p>${o.sent?'Transmise à Ecomness':'Non transmise'} · <span class="order-status" data-order-status="${o.status}">${statuses[o.status]}</span>${o.test?' · Test':''}</p></div><b>${o.currency===currency?money(o.total):Number(o.total).toFixed(2)+' USD'}</b><button class="outline" data-action="manage:${o.id}">Gérer</button><button class="outline" data-action="archive:${o.id}" aria-label="${o.archived?'Restaurer':'Retirer'} la commande">${o.archived?'Restaurer':icon('trash-2',18)}</button></div>`).join('')||'<p>Aucune commande.</p>'
@@ -351,13 +472,18 @@ async function archiveOrder(id){
  if(!order)return
  const cancel=!order.archived&&['Pending','Confirmed'].includes(order.status)
  if(!confirm(order.archived?'Restaurer cette commande dans la liste ?':cancel?'Annuler cette commande et la retirer de la liste ?':'Retirer cette commande de la liste ?'))return
- await api('status',{id,version:order.version||0,status:cancel?'Cancelled':order.status,archived:!order.archived})
+ const reason=cancel?prompt('Motif interne (facultatif)'):undefined
+ if(reason===null)return
+ await api('status',{id,version:order.version||0,reason,status:cancel?'Cancelled':order.status,archived:!order.archived})
  await dashboard(tab)
 }
 function orderTools(){
- return `<div class="filters"><label>Liste<select name="archive">${[['active','Actives'],['archived','Archivées'],['all','Toutes']].map(([value,label])=>`<option value="${value}" ${filters.archive===value?'selected':''}>${label}</option>`).join('')}</select></label><label>Rechercher<input type="search" name="search" placeholder="Nom, téléphone, référence…" value="${esc(filters.search)}"></label><label>Statut<select name="status"><option value="">Tous</option>${statusOptions(filters.status)}</select></label><label>Du<input type="date" name="from" value="${esc(filters.from)}"></label><label>Au<input type="date" name="to" value="${esc(filters.to)}"></label><label>Ecomness<select name="sent"><option value="">Toutes</option><option value="yes" ${filters.sent==='yes'?'selected':''}>Transmises</option><option value="no" ${filters.sent==='no'?'selected':''}>Non transmises</option></select></label><button class="outline" data-action="download:csv">CSV</button><button class="outline" data-action="download:xlsx">Excel</button></div><p>Les exports contiennent les coordonnées des clients. Conservez-les en lieu sûr.</p><div id="orderList">${orderList(filtered())}</div>`
+ const waiting=orders.filter(o=>!o.test&&!o.archived&&!o.sent&&o.status==='Confirmed')
+ return `<details class="refine"><summary>À transmettre manuellement à Ecomness · ${waiting.length}</summary>${orderList(waiting)}</details>
+ <div class="filters"><label>Type<select name="kind">${[['real','Réelles'],['test','Tests'],['all','Toutes']].map(([k,v])=>`<option value="${k}" ${filters.kind===k?'selected':''}>${v}</option>`).join('')}</select></label><label>Liste<select name="archive">${[['active','Actives'],['archived','Archivées'],['all','Toutes']].map(([value,label])=>`<option value="${value}" ${filters.archive===value?'selected':''}>${label}</option>`).join('')}</select></label><label>Rechercher<input type="search" name="search" placeholder="Nom, téléphone, référence…" value="${esc(filters.search)}"></label><label>Statut<select name="status"><option value="">Tous</option>${statusOptions(filters.status)}</select></label><label>Du<input type="date" name="from" value="${esc(filters.from)}"></label><label>Au<input type="date" name="to" value="${esc(filters.to)}"></label><label>Ecomness<select name="sent"><option value="">Toutes</option><option value="yes" ${filters.sent==='yes'?'selected':''}>Transmises</option><option value="no" ${filters.sent==='no'?'selected':''}>Non transmises</option></select></label><button class="outline" data-action="download:csv">CSV</button><button class="outline" data-action="download:xlsx">Excel</button></div><p>Les exports contiennent les coordonnées des clients. Conservez-les en lieu sûr.</p><div id="orderList">${orderList(filtered())}</div>`
 }
 async function download(format){
+ await api('order-alerts',{})
  const {exportOrders}=await import('./export.js')
  exportOrders(filtered(),format)
 }
@@ -373,8 +499,13 @@ function manage(id){
  <label>Statut<select name="status">${statusOptions(o.status)}</select></label>
  <span>Une annulation ou un retour remet les quantités réservées en stock. Pour un retour, vérifiez d’abord la réception et l’état des produits.</span>
  ${field('Transporteur','carrier',o.carrier,'text',false)}${field('Référence de livraison','tracking',o.tracking,'text',false)}
- <strong>Coûts réels de la commande en TND</strong><span>Indiquez 0 si un coût est nul. Déduisez les remboursements du fournisseur. Les annulations et retours comptent pour 0 de recettes.</span>
+ <label>Motif d’annulation ou de retour<input maxlength="2000" name="reason" value="${esc(o.reason)}"></label>
+ <label>Notes internes<textarea name="notes" maxlength="2000">${esc(o.notes)}</textarea></label>
+ <details><summary>Historique</summary>${(o.history||[o]).map(h=>`<p>${new Date(h.date).toLocaleString('fr-FR',{timeZone:'Africa/Tunis'})} · ${statuses[h.status]} ${esc(h.reason)}</p>`).join('')}</details>
+ <strong>Marge estimée si livrée · ${estimate(o.total,o.estimated)==null?'non renseignée':money(estimate(o.total,o.estimated))}</strong>
+ <strong>Coûts en TND · estimations à vérifier</strong><span>Indiquez 0 si un coût est nul. Déduisez les remboursements du fournisseur. Les annulations et retours comptent pour 0 de recettes.</span>
  <div class="pairs">${Object.entries(costs).map(([k,label])=>amountField(label,k,o.costs?.[k])).join('')}</div>
+ <label class="toggle"><input type="checkbox" name="costsConfirmed" ${o.costsConfirmed?'checked':''}>Coûts réels vérifiés</label>
  <b id="profit"></b><span role="alert"></span><button class="primary">Enregistrer</button></form>`)
  const form=$('#manage')
  const copy=async text=>{
@@ -382,23 +513,24 @@ function manage(id){
   catch{$('#copyResult').textContent=text}
  }
  $('#manual').onclick=async()=>copy((await api('manual',{id})).message)
- $('#trackLink').onclick=()=>copy(location.origin+'/#suivi/'+id)
+ $('#trackLink').onclick=()=>copy(origin+'/#suivi/'+id)
  const values=()=>{
   const d=Object.fromEntries(new FormData(form))
-  return {id,version:o.version||0,status:d.status,tracking:d.tracking,carrier:d.carrier,sent:!!d.sent,test:!!d.test,costs:Object.fromEntries(Object.keys(costs).map(k=>[k,d[k]===''?null:Number(d[k])]))}
+  return {id,version:o.version||0,status:d.status,notes:d.notes,reason:d.reason,costsConfirmed:!!d.costsConfirmed,tracking:d.tracking,carrier:d.carrier,sent:!!d.sent,test:!!d.test,costs:Object.fromEntries(Object.keys(costs).map(k=>[k,d[k]===''?null:Number(d[k])]))}
  }
  form.elements.status.onchange=()=>{
+  form.elements.costsConfirmed.checked=false
   if(o.deliveryRate!=null&&!o.history?.some(h=>h.status==='Delivered')){
    const noDelivery=['Cancelled','Returned'].includes(form.elements.status.value)
    if(noDelivery&&Number(form.elements.shipping.value)===o.deliveryRate)form.elements.shipping.value='0'
    if(!noDelivery&&form.elements.shipping.value==='0')form.elements.shipping.value=String(o.deliveryRate)
   }
-  if(form.elements.status.value==='Returned'&&o.status!=='Returned'&&form.elements.returns.value==='0')form.elements.returns.value=''
+  if(form.elements.status.value==='Returned'&&o.status!=='Returned'&&form.elements.returns.value==='0')form.elements.returns.value=o.returnRate??''
   form.oninput()
  }
  form.oninput=()=>{
   const profit=margin({...o,...values()})
-  $('#profit').textContent='Bénéfice · '+(profit==null?'en attente du statut final et des coûts':money(profit))
+  $('#profit').textContent='Bénéfice réel · '+(profit==null?'en attente du statut final et des coûts':money(profit))
  }
  form.oninput()
  submit(form,async()=>{await api('status',values());await dashboard(tab)})
@@ -415,7 +547,12 @@ function submit(form,fn){
 }
 function settingsPanel(){
  return `<section class="settings"><h3>Service client et livraison</h3>
- <form id="config">${field('WhatsApp avec indicatif','whatsapp',settings.whatsapp,'tel',false)}${amountField('Livraison facturée par commande (TND)','fee',fee())}${amountField('Coût par livraison réussie (TND)','deliveryCost',adminData.deliveryCost)}
+ <form id="config">${field('WhatsApp avec indicatif','whatsapp',settings.whatsapp,'tel',false)}<p>Livraison incluse dans le prix public.</p>${amountField('Coût par livraison réussie (TND)','deliveryCost',adminData.deliveryCost)}
+ ${amountField('Emballage (TND)','packingCost',settings.packingCost)}
+ ${amountField('Confirmation (TND)','confirmationCost',settings.confirmationCost)}
+ ${amountField('Retour (TND)','returnCost',settings.returnCost)}
+ ${field('Facebook','facebook',settings.facebook,'url',false)}
+ ${field('Instagram','instagram',settings.instagram,'url',false)}
  ${field('Identité légale du vendeur','seller',settings.seller,'text',false)}
  ${field('Adresse publique du vendeur','sellerAddress',settings.sellerAddress,'text',false)}
  ${field('Délai de livraison estimé (visible avant la commande)','deliveryTime',settings.deliveryTime,'text',false)}
@@ -424,7 +561,12 @@ function settingsPanel(){
  ${Object.entries(pages).map(([k,t])=>`<label>${t}<textarea name="${k}" maxlength="5000" placeholder="${k==='retours'?'Délai, état accepté, procédure, frais, adresse de retour, mode et délai de remboursement':''}">${esc(settings[k])}</textarea></label>`).join('')}
  <span role="alert"></span><button class="primary">Enregistrer les réglages</button></form>
  <h3>Sauvegarde chiffrée</h3><p>Catalogue, images téléversées référencées, commandes, statistiques et réglages. Gardez le fichier et son mot de passe séparément. Aucun mot de passe de connexion n’est exporté.</p>
- <form id="backup"><label>Mot de passe de sauvegarde<input type="password" autocomplete="new-password" required minlength="12"></label><span role="alert"></span><button class="primary">Télécharger la sauvegarde</button></form></section>`
+ <form id="backup"><label>Mot de passe de sauvegarde<input type="password" autocomplete="new-password" required minlength="12"></label><span role="alert"></span><button class="primary">Télécharger la sauvegarde</button></form>
+ <h3>Restaurer une sauvegarde</h3>
+ <p>Téléchargez une sauvegarde actuelle avant de continuer. Le déchiffrement se fait sur cet appareil.</p>
+ <form id="restore"><label>Archive chiffrée<input type="file" name="archive" accept=".enc" required></label>
+ <label>Mot de passe de sauvegarde<input type="password" name="password" autocomplete="off" required></label>
+ <span role="status"></span><button class="outline">Prévisualiser la restauration</button></form></section>`
 }
 function categoryPanel(){
  return `<h3>Catégories</h3><p>Créez une catégorie en saisissant son nom dans la fiche produit. Pour la supprimer, déplacez ses produits ou fusionnez-la avec une autre catégorie.</p>${categories().map((c,i)=>`<div class="line"><div>${esc(c)} · ${products.filter(p=>p.category===c).length}</div><button class="outline" data-action="rename:${i}">Renommer ou fusionner</button></div>`).join('')}`
@@ -451,28 +593,36 @@ async function dashboard(t='Overview'){
  main.innerHTML='<p>Chargement du tableau de bord…</p>'
  const result=await api('admin',{})
  if(mode!=='Dashboard'||!admin||t!==tab)return
- adminData=result;rawProducts=result.products;products=rawProducts.map(p=>retail(p));orders=result.orders;theme=frenchTheme(result.design||defaults);settings=result.settings;header()
+ adminData=result;rawProducts=result.products;products=rawProducts.filter(p=>!p.archived).map(p=>retail(p));orders=result.orders;theme=frenchTheme(result.design||defaults);settings=result.settings;header()
  main.innerHTML=`<section class="admin"><div class="row"><h2>Tableau de bord</h2><button class="link" data-action="password">Mot de passe</button><button class="outline" data-action="signOut">Déconnexion</button></div>
  <div id="orderAlerts"></div><div class="tabs">${Object.entries(tabs).map(([n,label])=>`<button class="${t===n?'active':''}" data-action="dashboard:${n}">${label}</button>`).join('')}</div>
  ${t==='Overview'?overview()+orderList(orders.filter(o=>!o.archived&&!o.test).slice(0,5)):t==='Orders'?orderTools():t==='Settings'?settingsPanel():t==='Categories'?categoryPanel():t==='Design'?'<div id="studio"></div>':`<div class="row"><button class="outline" data-action="importer">${icon('upload',17)} Importer un CSV</button><button class="primary" data-action="edit">+ Ajouter un produit</button></div>
  <details class="inventory"><summary>Modifier les stocks et les coûts fournisseur</summary><form id="inventory">
  <p>Quantités disponibles chez le fournisseur. Laissez vide si la valeur est inconnue. Un stock de 0 bloque la vente.</p>
- ${rawProducts.map((p,i)=>`<label>${esc(p.name)} · ${esc(p.sku)}</label><div class="pairs"><label>Stock<input type="number" name="stock${i}" min="0" max="100000000" step="1" value="${esc(p.stock)}"></label>${amountField('Coût unitaire (TND)','cost'+i,p.cost)}</div>`).join('')}
+ ${rawProducts.map((p,i)=>`<label>${esc(p.name)} · ${esc(p.sku)}</label><div class="pairs"><label>Stock<input type="number" name="stock${i}" ${p.variants?.length?'disabled':''} min="0" max="100000000" step="1" value="${esc(p.stock)}"></label>${amountField('Coût unitaire (TND)','cost'+i,p.cost)}</div>`).join('')}
  <span role="alert"></span><button class="primary">Enregistrer les stocks et coûts</button></form></details>
- ${rawProducts.map(p=>`<div class="line">${photo(p)}<div><b>${esc(p.name)}</b><br>${esc(p.category)} · Stock : ${p.stock??'non renseigné'} · Coût fournisseur : ${p.cost==null?'non renseigné':money(p.cost)}${p.promo?'<br>Promotion du '+esc(p.promo.start)+' au '+esc(p.promo.end)+' · '+money(p.promo.price):''}</div>${money(p.price)}<button aria-label="Modifier" data-action="edit:${p.id}">${icon('pencil',18)}</button><button aria-label="Supprimer" data-action="removeProduct:${p.id}">${icon('trash-2',18)}</button></div>`).join('')}`}
+ <div id="catalogTools"></div>`}
  </section>`
  mountAlerts($('#orderAlerts'),api,()=>dashboard('Orders'))
+ if(t==='Overview')$('#period').oninput=()=>$('#insights').innerHTML=insights(adminData,esc,$('#from').value,$('#to').value)
+ if(t==='Products')catalogTools()
  if(t==='Products')submit($('#inventory'),async data=>{
   const value=k=>data[k]===''?null:Number(data[k])
-  await saveProducts(rawProducts.map((p,i)=>({...p,stock:value('stock'+i),cost:value('cost'+i)})))
+  await saveProducts(rawProducts.map((p,i)=>({...p,stock:p.variants?.length?p.stock:value('stock'+i),cost:value('cost'+i)})))
   toast('Stocks et coûts enregistrés')
  })
  if(t==='Orders')$('.filters').oninput=e=>{filters[e.target.name]=e.target.value;$('#orderList').innerHTML=orderList(filtered())}
  if(t==='Settings'){
   submit($('#config'),async d=>{
-   await api('settings',{...d,fee:Number(d.fee),deliveryCost:d.deliveryCost===''?null:Number(d.deliveryCost),whatsapp:d.whatsapp.replace(/[+\s-]/g,'')})
+   for(const k of ['deliveryCost','packingCost','confirmationCost','returnCost'])d[k]=d[k]===''?null:Number(d[k])
+   await api('settings',{...d,fee:0,whatsapp:d.whatsapp.replace(/[+\s-]/g,'')})
    await dashboard(t);toast('Réglages enregistrés')
   })
+  $('#restore').onsubmit=async e=>{
+   e.preventDefault()
+   const {restoreForm}=await import('./export.js')
+   await restoreForm($('#restore'),api,async()=>{await dashboard('Settings');toast('Restauration terminée')})
+  }
   submit($('#backup'),async()=>{
    const {backup}=await import('./export.js')
    await backup(await api('admin',{}),$('#backup input').value)
@@ -488,10 +638,57 @@ async function saveProducts(next){
  await api('products',{products:next,revision:adminData.revision})
  await dashboard('Products')
 }
-function removeProduct(id){if(confirm('Supprimer ce produit de la boutique ?'))saveProducts(rawProducts.filter(p=>p.id!==id))}
+function low(p){
+ return !p.archived&&(p.variants?.length?p.variants:[p]).some(x=>x.stock!=null&&x.stock<=(p.lowStock??5))
+}
+function catalogTools(){
+ const box=$('#catalogTools')
+ box.innerHTML=`<div class="filterBar"><label>Recherche<input type="search" id="productQuery"></label>
+ <label>Catégorie<select id="productCat"><option value="">Toutes</option>${[...new Set(rawProducts.map(p=>p.category))].map(c=>'<option>'+esc(c)+'</option>').join('')}</select></label>
+ <label>État<select id="productState"><option value="active">Actifs</option><option value="low">Stock faible</option><option value="archived">Archivés</option><option value="all">Tous</option></select></label></div>
+ <div class="strip"><button id="selectAll">Tout sélectionner</button><button id="archiveItems">Archiver</button><button id="activateItems">Réactiver</button><button id="catalogCSV">Exporter CSV</button></div>
+ <div id="catalogRows"></div>`
+ let rows=[]
+ function render(){
+  const state=$('#productState').value,cat=$('#productCat').value
+  rows=rawProducts.filter(p=>(!cat||cat===p.category)&&matchesProduct({...p,keywords:[p.keywords,p.supplier,...(p.variants||[]).map(v=>v.sku)].join(' ')},$('#productQuery').value)&&(state==='all'||(state==='low'?low(p):!!p.archived===(state==='archived'))))
+  $('#catalogRows').innerHTML=rows.map(p=>{
+   const value=estimate(retail(p).price,{supplier:p.cost,shipping:adminData.deliveryCost,packing:settings.packingCost,confirmation:settings.confirmationCost})
+   return `<div class="line"><input type="checkbox" value="${p.id}" aria-label="Sélectionner ${esc(p.name)}">${photo(p)}<div><b>${esc(p.name)}</b> ${p.archived?'· Archivé':''}
+   <br>${esc(p.sku)} · ${esc(p.category)} · Stock ${availableStock(p)??'inconnu'} ${low(p)?'<strong class="low">Stock faible</strong>':''}
+   <br>Coût ${p.cost==null?'—':money(p.cost)} · Marge estimée ${value==null?'à compléter':money(value)}
+   <br>${esc(p.supplier)} ${p.stockChecked?'· Vérifié le '+esc(p.stockChecked):''}
+   ${p.promo?'<br>Promotion du '+esc(p.promo.start)+' au '+esc(p.promo.end)+' · '+money(p.promo.price):''}</div>${money(p.price)}
+   <button aria-label="Modifier" data-action="edit:${p.id}">${icon('pencil',18)}</button></div>`
+  }).join('')||'<p>Aucun produit.</p>'
+ }
+ box.querySelector('.filterBar').oninput=render
+ const boxes=()=>[...box.querySelectorAll('input[type=checkbox]')]
+ const chosen=()=>boxes().filter(el=>el.checked).map(el=>el.value)
+ $('#selectAll').onclick=()=>{const all=boxes().every(el=>el.checked);boxes().forEach(el=>el.checked=!all)}
+ for(const [selector,archived] of [['#archiveItems',true],['#activateItems',false]]){
+  $(selector).onclick=async()=>{
+   const ids=chosen()
+   if(!ids.length)return toast('Sélectionnez des produits.')
+   if(confirm((archived?'Archiver':'Réactiver')+' '+ids.length+' produit(s) ?'))await saveProducts(rawProducts.map(p=>ids.includes(p.id)?{...p,archived}:p))
+  }
+ }
+ $('#catalogCSV').onclick=async()=>{
+  await api('order-alerts',{})
+  const ids=chosen()
+  const {exportCatalog}=await import('./export.js')
+  exportCatalog(ids.length?rows.filter(p=>ids.includes(p.id)):rows)
+ }
+ render()
+}
 function edit(id){
  const p=rawProducts.find(x=>x.id===id)||{}
  modal(id?'Modifier le produit':'Ajouter un produit',`<form>${field('Nom du produit','name',p.name)}${field('Catégorie','category',p.category)}${field('Prix en TND','price',p.price,'number')}${field('Ancien prix en TND (facultatif)','old',p.old||'','number',false)}<label>Stock (vide si inconnu)<input name="stock" type="number" min="0" step="1" value="${esc(p.stock)}"></label>${amountField('Coût fournisseur unitaire (TND)','cost',p.cost)}
+ ${field('Source fournisseur','supplier',p.supplier,'text',false)}
+ ${field('Vérification du stock','stockChecked',p.stockChecked,'date',false)}
+ <label>Seuil de stock faible<input type="number" name="lowStock" min="0" step="1" value="${esc(p.lowStock??5)}"></label>
+ <label>Variantes · une par ligne (couleur | taille | SKU | stock)<textarea name="variants" placeholder="Noir | M | REF-M | 10">${esc((p.variants||[]).map(v=>[v.color,v.size,v.sku,v.stock].join(' | ')).join('\n'))}</textarea></label>
+ <small>Les stocks des variantes remplacent le stock global pour la vente.</small>
  ${field('Référence SKU','sku',p.sku,'text',false)}
  <label>Caractéristiques · une par ligne<textarea name="specs" maxlength="4000">${esc(p.specs)}</textarea></label>
  ${field('Mots-clés en français et en arabe','keywords',p.keywords,'text',false)}
@@ -528,7 +725,14 @@ function edit(id){
  e.preventDefault()
  try{
  const data=Object.fromEntries(new FormData(e.target))
- const product={...p,...normalize(data,id),sku:data.sku.trim(),specs:data.specs.trim(),keywords:data.keywords.trim(),video:data.video.trim(),gallery:data.gallery.split('\n').map(x=>x.trim()).filter(Boolean),stock:data.stock===''?null:Number(data.stock),cost:data.cost===''?null:Number(data.cost),promo:data.sale?{price:Number(data.sale),start:data.start,end:data.end}:null}
+ const variants=data.variants.split('\n').filter(line=>line.trim()).map(line=>{
+  const parts=line.split('|').map(s=>s.trim())
+  if(parts.length!==4||!/^\d+$/.test(parts[3]))throw Error('Utilisez couleur | taille | SKU | stock pour chaque variante.')
+  const [color,size,sku,stock]=parts
+  return {color,size,sku,stock:Number(stock)}
+ })
+ const product={...p,...normalize(data,id),variants,supplier:data.supplier.trim(),stockChecked:data.stockChecked,lowStock:data.lowStock===''?5:Number(data.lowStock),sku:data.sku.trim(),specs:data.specs.trim(),keywords:data.keywords.trim(),video:data.video.trim(),gallery:data.gallery.split('\n').map(x=>x.trim()).filter(Boolean),stock:data.stock===''?null:Number(data.stock),cost:data.cost===''?null:Number(data.cost),promo:data.sale?{price:Number(data.sale),start:data.start,end:data.end}:null}
+ if(id&&product.price!==p.price&&!confirm('Modifier le prix de '+money(p.price)+' à '+money(product.price)+' ?'))return
  await saveProducts(id?rawProducts.map(p=>p.id===id?product:p):[product,...rawProducts])
  }catch(err){$('dialog [role=alert]').textContent=err.message}
  }
@@ -568,6 +772,9 @@ async function importer(){
 }
 function route(){
  const [key,id]=location.hash.slice(1).split('/')
+ let robots=$('meta[name=robots]')
+ if(!robots){robots=document.createElement('meta');robots.name='robots';document.head.append(robots)}
+ robots.content=['dashboard','suivi'].includes(key)?'noindex,nofollow':'index,follow'
  if(key==='dashboard')dashboard()
  else if(key==='suivi'||Object.hasOwn(pages,key))info(key,id)
  else if(location.pathname.startsWith('/produit/')){
@@ -580,9 +787,7 @@ window.onpopstate=route
 window.addEventListener('scroll',()=>$('#hero')?.style.setProperty('--scroll',Math.min(scrollY*.105,48)+'px'),{passive:true})
 api('store').then(data=>{
  demo=data.demo;products=data.products;admin=data.admin;theme=frenchTheme(data.design||defaults);settings=data.settings||{}
- if(window===parent&&!admin&&location.hash!=='#dashboard'){
-  try{if(!sessionStorage.getItem('counted')){sessionStorage.setItem('counted','1');api('visit',{}).catch(()=>{})}}catch{}
- }
+ measure('visit')
  if(window!==parent&&location.search==='?designer'){
  demo=true
  admin=false
@@ -641,11 +846,11 @@ const actions={
  manage,download,rename,archive:archiveOrder,
  catalog:()=>$('#catalog').scrollIntoView(),
  home,Shop:home,Categories:chooseCategory,Deals:()=>browse('Deals'),chooseCategory,
- close:()=>popup.close(),admin:()=>{popup.close();history.pushState(null,'','/#dashboard');dashboard()},
+ close:()=>popup.close(),admin:()=>{popup.close();history.pushState(null,'','/#dashboard');route()},
  password:()=>signIn(true),category:i=>browse('Categories',categories()[i]),
  increase:id=>{add(id);bag()},decrease:id=>{add(id,-1);bag()},
  add:id=>add(id),hero:i=>hero(Number(i)),browse:m=>browse(m),detail,like,
- dashboard,edit,removeProduct,bag,checkout,menu,signOut,importer,top:()=>scrollTo(0,0)
+ dashboard,edit,bag,checkout:()=>checkout(),menu,signOut,importer,top:()=>scrollTo(0,0)
 }
 document.addEventListener('click',event=>{
  const button=event.target.closest('button[data-action]')

@@ -9,13 +9,14 @@ let local=hosted?null:fs.existsSync('store.json')?JSON.parse(fs.readFileSync('st
 function save(next){
  fs.writeFileSync('store.json.new',JSON.stringify(next),{mode:0o600})
  fs.renameSync('store.json.new','store.json')
- local=next
+ local=JSON.parse(JSON.stringify(next))
 }
 export async function schema(db){
  await db.query('CREATE TABLE IF NOT EXISTS nuvora_data (key text PRIMARY KEY, value jsonb NOT NULL)')
  await db.query('CREATE TABLE IF NOT EXISTS nuvora_orders (id uuid PRIMARY KEY, created timestamptz DEFAULT now(), value jsonb NOT NULL)')
  await db.query('CREATE TABLE IF NOT EXISTS nuvora_push (endpoint text PRIMARY KEY, subscription jsonb NOT NULL)')
  await db.query('CREATE TABLE IF NOT EXISTS nuvora_sessions (id text PRIMARY KEY, expires timestamptz NOT NULL)')
+ await db.query('CREATE TABLE IF NOT EXISTS velnori_limits (bucket text PRIMARY KEY, hits int NOT NULL, expires timestamptz NOT NULL)')
  await db.query("INSERT INTO nuvora_data VALUES ('products',$1) ON CONFLICT DO NOTHING",[JSON.stringify(seed)])
 }
 let ready
@@ -45,7 +46,7 @@ export async function publish(value){
 export async function saveImage(key,bytes){
  if(pool)return pool.query('INSERT INTO nuvora_data VALUES($1,$2)',[key,JSON.stringify(bytes.toString('base64'))])
  fs.mkdirSync('.media',{recursive:true})
- fs.writeFileSync('.media/'+key,bytes,{flag:'wx'})
+ fs.writeFileSync('.media/'+key,bytes,{flag:'wx',mode:0o600})
 }
 export async function loadImage(key){
  if(!/^img-[a-f0-9-]{36}$/.test(key))return
@@ -61,9 +62,35 @@ export async function setting(key,fallback={}){
  await database()
  return (await pool.query('SELECT value FROM nuvora_data WHERE key=$1',[key])).rows[0]?.value??fallback
 }
-export async function visit(){
- if(!pool){if(!hosted)save({...local,visits:(local.visits||0)+1});return}
+import {day,sources} from './public/commerce.js'
+const buckets=new Map()
+export async function withinLimit(route,client,limit){
  await database()
+ const now=Math.floor(Date.now()/60000)
+ const bucket=revision([now,route,client])
+ if(!pool){
+  for(const [k,v] of buckets)if(v.minute!==now)buckets.delete(k)
+  const hits=(buckets.get(bucket)?.hits||0)+1
+  buckets.set(bucket,{minute:now,hits})
+  return hits<=limit
+ }
+ await pool.query('DELETE FROM velnori_limits WHERE expires<now()')
+ const result=await pool.query("INSERT INTO velnori_limits VALUES($1,1,now()+interval '2 minutes') ON CONFLICT(bucket) DO UPDATE SET hits=velnori_limits.hits+1 RETURNING hits",[bucket])
+ return result.rows[0].hits<=limit
+}
+export async function visit({event='visit',source='direct'}={}){
+ check(['visit','product','cart'].includes(event)&&sources.includes(source))
+ const key=[day(),source,event].join('/')
+ if(!pool){
+  if(hosted)return
+  const metrics={...local.metrics,[key]:(local.metrics?.[key]||0)+1}
+  save({...local,metrics,visits:(local.visits||0)+Number(event==='visit')})
+  return
+ }
+ await database()
+ await pool.query(`INSERT INTO nuvora_data VALUES('metrics',jsonb_build_object($1::text,1))
+ ON CONFLICT(key) DO UPDATE SET value=jsonb_set(nuvora_data.value,ARRAY[$1::text],to_jsonb(coalesce((nuvora_data.value->>$1::text)::int,0)+1))`,[key])
+ if(event!=='visit')return
  await pool.query("INSERT INTO nuvora_data VALUES('visits','1') ON CONFLICT(key) DO UPDATE SET value=to_jsonb((nuvora_data.value::bigint)+1)")
 }
 export async function lookup(id,manual=false){
@@ -94,14 +121,35 @@ export async function change(action,body){
   }
   const before=revision(products)
   if(creating&&order){
+   const keys=order.items.map(i=>i.variant?i.id+'~'+i.variant:i.id)
+   const tel=String(body.phone).replace(/[\s.-]/g,'').replace(/^(\+|00)216/,'')
+   check(order.phone===tel&&order.customer===body.customer?.trim()&&order.address===body.address?.trim()
+    &&order.city===body.city&&order.region===body.region&&order.total===body.total&&order.currency===body.currency&&order.fee===body.fee
+    &&Object.keys(body.cart||{}).length===keys.length&&keys.every((key,i)=>body.cart[key]===order.items[i].q),
+    'Cette référence a déjà été utilisée. Consultez votre suivi avant de recommencer.')
    if(db)await db.query('COMMIT')
    return {id:order.id,...tracking(order)}
   }
-  if(creating)order=createOrder(products,config(settings),body)
+  if(creating){
+   order=createOrder(products,config(settings),body)
+   const recent=db?(await db.query("SELECT value FROM nuvora_orders WHERE created>now()-interval '2 minutes' AND value->>'phone'=$1",[order.phone])).rows.map(r=>r.value)
+     :local.orders.filter(o=>o.phone===order.phone&&Date.now()-Date.parse(o.date)<120000)
+   const signature=o=>JSON.stringify(o.items.map(i=>[i.id,i.variant,i.q]).sort())
+   check(!recent.some(o=>!o.test&&['Pending','Confirmed'].includes(o.status)&&o.address.trim().toLowerCase()===order.address.toLowerCase()&&o.city===order.city&&signature(o)===signature(order)),'Une commande identique vient d’être reçue. Vérifiez votre suivi avant de recommencer.')
+  }
   if(action==='status')order=editOrder(products,order,body)
   if(action==='products'){
    check(body.revision===before,'Le catalogue ou le stock a changé. Rechargez les produits avant de modifier.')
-   products=validateProducts(body.products)
+   const next=validateProducts(body.products)
+   for(const p of products){
+    const updated=next.find(x=>x.id===p.id)
+    check(updated,'Archivez le produit au lieu de le supprimer.')
+    if(p.variants?.some(v=>!updated.variants?.some(n=>n.sku===v.sku))||(!p.variants?.length&&updated.variants?.length)){
+     const list=db?(await db.query("SELECT value FROM nuvora_orders WHERE value->>'status' NOT IN ('Cancelled','Returned')")).rows.map(r=>r.value):local.orders
+     check(!list.some(o=>!['Cancelled','Returned'].includes(o.status)&&o.items.some(i=>i.id===p.id&&i.reserved&&!updated.variants?.some(v=>v.sku===i.variant))),'Une réservation utilise encore ce stock.')
+    }
+   }
+   products=next
   }
   if(action==='settings')settings=validateSettings(body)
   if(db){
@@ -122,8 +170,8 @@ export async function change(action,body){
 
 export async function recentOrderAlerts(){
  await database()
- if(!pool)return (local?.orders||[]).slice(0,100).map(({id,number})=>({id,number}))
- return (await pool.query("SELECT id, value->>'number' AS number FROM nuvora_orders ORDER BY created DESC, id DESC LIMIT 100")).rows
+ if(!pool)return (local?.orders||[]).filter(o=>!o.test&&!o.archived).slice(0,100).map(({id,number})=>({id,number}))
+ return (await pool.query("SELECT id, value->>'number' AS number FROM nuvora_orders WHERE value->>'test' IS DISTINCT FROM 'true' AND value->>'archived' IS DISTINCT FROM 'true' ORDER BY created DESC, id DESC LIMIT 100")).rows
 }
 
 export async function mobileOrders(){
@@ -136,4 +184,42 @@ export async function mobileOrders(){
    id,number,version,date,status,customer,phone,region,city,address,total,currency,
    items:items.map(({name,q})=>({name,q}))
  }))
+}
+
+import {prepareRestore} from './restore.mjs'
+export async function restore({data,token,confirmation}){
+ await database()
+ const db=pool?await pool.connect():null
+ try{
+  let snapshot=local
+  if(db){
+   await db.query('BEGIN')
+   // Use the same lock order as checkout; no credentials or push keys are restored.
+   await db.query("SELECT key FROM nuvora_data WHERE key='products' FOR UPDATE")
+   const rows=await db.query("SELECT key,value FROM nuvora_data WHERE key IN ('products','settings','design','visits','metrics') ORDER BY key FOR UPDATE")
+   snapshot=Object.fromEntries(rows.rows.map(r=>[r.key,r.value]))
+   snapshot.orders=(await db.query('SELECT value FROM nuvora_orders ORDER BY id')).rows.map(r=>r.value)
+  }
+  const {products,orders,settings={},design=null,metrics={},visits=0}=snapshot
+  const {state,preview,additions}=prepareRestore(data,{products,orders,settings,design,metrics,visits})
+  if(!token){
+   if(db)await db.query('ROLLBACK')
+   return preview
+  }
+  check(confirmation==='RESTAURER'&&token===preview.token,'Aperçu périmé ou confirmation incorrecte. Recommencez.')
+  const media=new Set(JSON.stringify([data.products,data.design]).match(/\/api\/img-[a-f0-9-]{36}/g)||[])
+  for(const path of media){
+   const exists=db?(await db.query('SELECT 1 FROM nuvora_data WHERE key=$1',[path.slice(5)])).rows.length:fs.existsSync('.media/'+path.slice(5))
+   check(exists,'Image manquante dans la sauvegarde.')
+  }
+  if(db){
+   for(const [k,v] of Object.entries(state))await db.query('INSERT INTO nuvora_data VALUES($1,$2) ON CONFLICT(key) DO UPDATE SET value=excluded.value',[k,JSON.stringify(v)])
+   for(const o of additions)await db.query('INSERT INTO nuvora_orders(id,created,value) VALUES($1,$2,$3)',[o.id,o.date,JSON.stringify(o)])
+   await db.query('COMMIT')
+  }else save({...local,...state,orders:[...orders,...additions].sort((a,b)=>Date.parse(b.date)-Date.parse(a.date))})
+  return {ok:true}
+ }catch(error){
+  if(db)await db.query('ROLLBACK')
+  throw error
+ }finally{db?.release()}
 }

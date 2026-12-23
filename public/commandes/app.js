@@ -115,7 +115,9 @@ list.onclick=async e=>{
  if(status===order.status||!confirm(number(order)+' · Passer à « '+statuses[status]+' » ?'))return
  e.target.disabled=true
  try{
-  await api('status',{id:order.id,version:order.version||0,status})
+  const reason=['Cancelled','Returned'].includes(status)?prompt('Motif interne (facultatif)'):undefined
+  if(reason===null)return
+  await api('status',{id:order.id,version:order.version||0,status,reason})
   await refresh?.()
  }catch(error){alert(error.message);await refresh?.()}
  finally{e.target.disabled=false}

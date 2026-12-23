@@ -23,7 +23,7 @@ export async function subscribe({subscription,remove}){
 
 // Retry transient provider failures once, keeping the same notification tag.
 async function deliver(subscription,payload,TTL){
- const options={vapidDetails:{subject:'https://velnori.vercel.app',...keys},TTL,urgency:'high',timeout:3500}
+ const options={vapidDetails:{subject:'https://velnori.me',...keys},TTL,urgency:'high',timeout:3500}
  const send=()=>webpush.sendNotification(subscription,JSON.stringify(payload),options)
  try{return await send()}
  catch(error){
