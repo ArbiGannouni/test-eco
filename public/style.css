@@ -231,3 +231,21 @@ form .primary{font-size:15px}
 }
 #popup .preview.zoomed{display:block;overflow:auto;overscroll-behavior:contain}
 #popup .preview.zoomed img{width:180%;max-width:none;height:auto;display:block}
+
+/* The first route replaces this placeholder as soon as the catalogue is ready. */
+body:has(.store-loader) > :is(header,footer){display:none}
+.store-loader{
+ position:fixed;inset:0;display:grid;place-content:center;justify-items:center;
+ background:radial-gradient(ellipse at center,#fff 30%,#f5f2ff 100%);
+ text-align:center;overflow:auto;padding:20px
+}
+.store-loader [role=status]{display:grid;justify-items:center;gap:4px}
+.store-loader img{display:block;object-fit:contain}
+.load-track{display:block;width:144px;height:4px;margin-top:24px;border-radius:8px;background:#e9e3ff;overflow:hidden}
+.load-track::after{content:"";display:block;width:42%;height:100%;background:var(--purple);border-radius:inherit;animation:loading-slide 1.15s ease-in-out infinite alternate}
+@keyframes loading-slide{to{transform:translateX(138%)}}
+.load-retry{position:absolute;top:calc(50% + 115px);color:#5434c5;visibility:hidden;animation:loading-help 0s 16s forwards}
+@keyframes loading-help{to{visibility:visible}}
+@media(prefers-reduced-motion:reduce){
+ .load-track::after{animation:none;margin:auto}
+}
