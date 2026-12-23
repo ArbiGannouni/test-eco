@@ -3,7 +3,7 @@
   "rewrites": [{"source":"/produit/:id","destination":"/api/produit?id=:id"}],
   "functions": {
     "api/*.js": {
-      "includeFiles": "public/{catalog.json,index.html}"
+      "includeFiles": "public/catalog.json"
     }
   },
   "headers": [
