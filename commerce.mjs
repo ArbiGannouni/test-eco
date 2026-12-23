@@ -45,7 +45,12 @@ export function validateProducts(list){
  return list
 }
 export function config(value={}){
- const settings={whatsapp:process.env.SUPPORT_WHATSAPP||'',fee:0,deliveryCost:null,...value}
+ const settings={
+  whatsapp:process.env.SUPPORT_WHATSAPP||'',
+  deliveryCost:8,packingCost:1,confirmationCost:2,confirmationUsed:true,returnCost:4.5,
+  tiktok:'https://www.tiktok.com/@velnori_shop',deliveryTimeConfirmed:false,
+  ...value
+ }
  // The previous checkout added the legacy 8 TND charge to delivery-inclusive prices.
  settings.fee=0
  return settings
@@ -72,6 +77,8 @@ export function validateSettings(body){
  check(body.deliveryCost===null||validAmount(body.deliveryCost),'Coût de livraison invalide.')
  settings.deliveryCost=body.deliveryCost
  settings.fee=body.fee
+ settings.confirmationUsed=body.confirmationUsed!==false
+ settings.deliveryTimeConfirmed=Boolean(settings.deliveryTime)&&body.deliveryTimeConfirmed===true
  settings.deliveryFeeConfigured=true
  return settings
 }
@@ -103,7 +110,7 @@ export function createOrder(products,settings,body){
  const unit=items.map(i=>products.find(p=>p.id===i.id).cost)
  const supplier=unit.every(Number.isFinite)?items.reduce((s,i,n)=>s+Math.round(unit[n]*1000)*i.q,0)/1000:null
  for(const [record,q] of reservations)record.stock-=q
- const estimated={supplier,shipping:settings.deliveryCost??null,packing:settings.packingCost??null,confirmation:settings.confirmationCost??null,returns:0}
+ const estimated={supplier,shipping:settings.deliveryCost??null,packing:settings.packingCost??null,confirmation:settings.confirmationUsed===false?0:settings.confirmationCost??null,returns:0}
  const id=randomUUID(),now=new Date().toISOString()
  return {id,number:'V-'+id.replaceAll('-','').slice(0,12).toUpperCase(),currency:'TND',items,fee,customer:customer.trim(),phone:tel,region,city:city.trim(),address:address.trim(),total,date:now,status:'Pending',history:[{status:'Pending',date:now}],deliveryRate:settings.deliveryCost,estimated,returnRate:settings.returnCost??null,costs:{...estimated},costsConfirmed:false,source:sources.includes(body.source)?body.source:'direct',requestId:body.requestId}
 }

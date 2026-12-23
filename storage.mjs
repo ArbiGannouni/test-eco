@@ -199,7 +199,7 @@ export async function change(action,body){
   }else{
    save({...local,products,settings,orders:creating?[order,...local.orders]:action==='status'?local.orders.map(o=>o.id===order.id?order:o):local.orders})
   }
-  return creating?{fresh:true,id:order.id,...tracking(order)}:{ok:true}
+  return creating?{notify:!order.test,id:order.id,...tracking(order)}:{ok:true}
  }catch(error){
   if(db)await db.query('ROLLBACK')
   throw error

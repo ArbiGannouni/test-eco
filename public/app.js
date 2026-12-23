@@ -233,8 +233,8 @@ function grid(){
 function like(id,btn){likes=likes.includes(id)?likes.filter(i=>i!==id):[...likes,id];set('likes',likes);counts();const saved=btn.classList.toggle('loved');btn.setAttribute('aria-pressed',String(saved));btn.setAttribute('aria-label',(saved?'Retirer des':'Ajouter aux')+' favoris · '+byId(id).name);if(mode==='Wishlist')grid()}
 const description=p=>fee()?(p.description||'').replace(/Prix de lancement, livraison comprise\./gi,'Prix de lancement.').replace(/Prix livraison comprise\.\s*/gi,''):p.description
 function delivery(){
- return esc(settings.deliveryTime?'Délai estimé · '+settings.deliveryTime:'Délai à confirmer selon votre ville.')+
- (!settings.deliveryTime&&settings.whatsapp?' <a href="https://wa.me/'+esc(settings.whatsapp)+'?text=Bonjour%2C%20quel%20est%20le%20d%C3%A9lai%20de%20livraison%20pour%20ma%20ville%20%3F" target="_blank" rel="noopener noreferrer">Demander le délai avant de commander</a>':'')
+ return esc((settings.deliveryTimeConfirmed!==false&&settings.deliveryTime)?'Délai estimé · '+settings.deliveryTime:'Délai à confirmer selon votre ville.')+
+ ((!settings.deliveryTime||settings.deliveryTimeConfirmed===false)&&settings.whatsapp?' <a href="https://wa.me/'+esc(settings.whatsapp)+'?text=Bonjour%2C%20quel%20est%20le%20d%C3%A9lai%20de%20livraison%20pour%20ma%20ville%20%3F" target="_blank" rel="noopener noreferrer">Demander le délai avant de commander</a>':'')
 }
 function detail(id){
  const p=byId(id)
@@ -565,15 +565,17 @@ function submit(form,fn){
 }
 function settingsPanel(){
  return `<section class="settings"><h3>Service client et livraison</h3>
- <form id="config">${field('WhatsApp avec indicatif','whatsapp',settings.whatsapp,'tel',false)}<p>Livraison incluse dans le prix public.</p>${amountField('Coût par livraison réussie (TND)','deliveryCost',adminData.deliveryCost)}
+ <form id="config">${field('WhatsApp avec indicatif','whatsapp',settings.whatsapp,'tel',false)}<p>Coûts indicatifs Ecomness. La livraison est incluse dans le prix public.</p>${amountField('Coût par livraison réussie (TND)','deliveryCost',adminData.deliveryCost)}
  ${amountField('Emballage (TND)','packingCost',settings.packingCost)}
  ${amountField('Confirmation (TND)','confirmationCost',settings.confirmationCost)}
- ${amountField('Retour (TND)','returnCost',settings.returnCost)}
+ <label class="toggle"><input type="checkbox" name="confirmationUsed" ${settings.confirmationUsed!==false?'checked':''}>Inclure la confirmation dans les estimations</label>
+ ${amountField('Retour indicatif, à confirmer auprès d’Ecomness (TND)', 'returnCost',settings.returnCost)}
  ${field('Facebook','facebook',settings.facebook,'url',false)}
  ${field('Instagram','instagram',settings.instagram,'url',false)}
  ${field('Identité légale du vendeur','seller',settings.seller,'text',false)}
  ${field('Adresse publique du vendeur','sellerAddress',settings.sellerAddress,'text',false)}
  ${field('Délai de livraison estimé (visible avant la commande)','deliveryTime',settings.deliveryTime,'text',false)}
+ <label class="toggle"><input type="checkbox" name="deliveryTimeConfirmed" ${settings.deliveryTimeConfirmed?'checked':''}>Délai confirmé par Ecomness, afficher dans la boutique</label>
  ${field('Profil TikTok · https://www.tiktok.com/@votrecompte','tiktok',settings.tiktok,'url',false)}
  <h3>Compléments aux pages de la boutique</h3>
  ${Object.entries(pages).map(([k,t])=>`<label>${t}<textarea name="${k}" maxlength="5000" placeholder="${k==='retours'?'Délai, état accepté, procédure, frais, adresse de retour, mode et délai de remboursement':''}">${esc(settings[k])}</textarea></label>`).join('')}
@@ -677,7 +679,7 @@ async function dashboard(t='Overview'){
  if(t==='Settings'){
   submit($('#config'),async d=>{
    for(const k of ['deliveryCost','packingCost','confirmationCost','returnCost'])d[k]=d[k]===''?null:Number(d[k])
-   await api('settings',{...d,fee:0,whatsapp:d.whatsapp.replace(/[+\s-]/g,'')})
+   await api('settings',{...d,confirmationUsed:!!d.confirmationUsed,deliveryTimeConfirmed:!!d.deliveryTimeConfirmed,fee:0,whatsapp:d.whatsapp.replace(/[+\s-]/g,'')})
    await dashboard(t);toast('Réglages enregistrés')
   })
   $('#restore').onsubmit=async e=>{
@@ -715,7 +717,7 @@ function catalogTools(){
   const state=$('#productState').value,cat=$('#productCat').value
   rows=rawProducts.filter(p=>(!cat||cat===p.category)&&matchesProduct({...p,keywords:[p.keywords,p.supplier,...(p.variants||[]).map(v=>v.sku)].join(' ')},$('#productQuery').value)&&(state==='all'||(state==='low'?low(p):!!p.archived===(state==='archived'))))
   $('#catalogRows').innerHTML=rows.map(p=>{
-   const value=estimate(retail(p).price,{supplier:p.cost,shipping:adminData.deliveryCost,packing:settings.packingCost,confirmation:settings.confirmationCost})
+   const value=estimate(retail(p).price,{supplier:p.cost,shipping:adminData.deliveryCost,packing:settings.packingCost,confirmation:settings.confirmationUsed===false?0:settings.confirmationCost})
    return `<div class="line"><input type="checkbox" value="${esc(p.id)}" aria-label="Sélectionner ${esc(p.name)}">${photo(p)}<div><b>${esc(p.name)}</b> ${p.archived?'· Archivé':''}
    <br>${esc(p.sku)} · ${esc(p.category)} · Stock ${availableStock(p)??'inconnu'} ${low(p)?'<strong class="low">Stock faible</strong>':''}
    <br>Coût ${p.cost==null?'—':money(p.cost)} · Marge estimée ${value==null?'à compléter':money(value)}

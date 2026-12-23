@@ -147,6 +147,7 @@ with tempfile.TemporaryDirectory() as d, sync_playwright() as p:
   t.wait_for_selector('text=Restauration terminée')
   assert not t.inner_text('#restore [role=status]'),t.inner_text('#restore [role=status]')
   t.fill('[name=deliveryTime]','Test délai')
+  t.check('[name=deliveryTimeConfirmed]')
   t.fill('[name=tiktok]','https://www.tiktok.com/@test')
   t.click('#config .primary')
   t.wait_for_timeout(500)

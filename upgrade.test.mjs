@@ -99,3 +99,29 @@ test('validation HTTPS des liens de la boutique et des métadonnées',async()=>{
  assert.ok(response.html.includes('https://velnori.me/placeholder.svg'))
  assert.ok(!response.html.includes('http://example.org/photo.webp'))
 })
+
+test('tarifs Ecomness modifiables, confirmation facultative et bénéfice vérifié',()=>{
+ const rates=config()
+ const raclette={...product,price:33.9,cost:16}
+ const request={...input,cart:{a:1},total:33.9}
+ const order=createOrder([{...raclette}],rates,request)
+ assert.equal(order.total,33.9)
+ assert.equal(order.fee,0)
+ assert.equal(estimate(order.total,order.estimated),6.9)
+ assert.equal(order.returnRate,4.5)
+ assert.equal(margin({...order,status:'Delivered'}),null)
+ assert.equal(margin({...order,status:'Delivered',costsConfirmed:true,costs:{...order.costs,confirmation:0}}),8.9)
+ assert.equal(margin({...order,status:'Returned',costsConfirmed:true,costs:{supplier:0,shipping:0,packing:1,confirmation:0,returns:5}}),-6)
+ const optional=createOrder([{...raclette}],config({confirmationUsed:false,returnCost:null}),request)
+ assert.equal(estimate(optional.total,optional.estimated),8.9)
+ assert.equal(optional.returnRate,null)
+})
+
+test('attribution sociale et exclusion des commandes de test',()=>{
+ const orders=['tiktok','facebook','instagram'].map(source=>createOrder([{...product}],settings,{...input,source}))
+ const date=day(orders[0].date)
+ const metrics=Object.fromEntries(orders.map((order,i)=>[date+'/'+order.source+'/visit',i+1]))
+ const stats={orders:[...orders,{...orders[0],test:true}],visits:6,metrics}
+ const {channels}=report(stats)
+ assert.deepEqual(channels.filter(row=>row.source!=='direct').map(({visits,orders})=>[visits,orders]),[[1,1],[2,1],[3,1]])
+})

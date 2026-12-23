@@ -27,7 +27,8 @@ export default async function handler(req,res){
  if(url==='/api/store'){
  const [products,theme,settings,admin]=await Promise.all([catalog(),design(),setting('settings'),authorized(req)])
  const today=day()
- const {deliveryCost,packingCost,confirmationCost,returnCost,...visible}=config(settings)
+ const {deliveryCost,packingCost,confirmationCost,confirmationUsed,returnCost,deliveryTime,deliveryTimeConfirmed,...visible}=config(settings)
+ if(deliveryTimeConfirmed)visible.deliveryTime=deliveryTime
  return send({demo,design:theme,settings:visible,admin,products:products.filter(p=>!p.archived).map(p=>retail(p,today))})
  }
  if(req.method!=='POST'||req.headers['content-type']!=='application/json'||(req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin'))return send({},403)
@@ -61,8 +62,8 @@ export default async function handler(req,res){
  if(url==='/api/track')return send(await lookup(body.id))
  if(url==='/api/order'){
  if(demo)return send({error:'Commandes momentanément indisponibles.'},503)
- const {fresh,...order}=await change('order',body)
- if(fresh)await notifyOrder(order).catch(()=>console.error('Order push unavailable'))
+ const {notify,...order}=await change('order',body)
+ if(notify)await notifyOrder(order).catch(()=>console.error('Order push unavailable'))
  return send(order)
  }
  if(url==='/api/design'){
