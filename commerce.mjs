@@ -23,7 +23,10 @@ export function validateProducts(list){
  return list
 }
 export function config(value={}){
- return {whatsapp:process.env.SUPPORT_WHATSAPP||'',fee:0,deliveryCost:null,...value}
+ const settings={whatsapp:process.env.SUPPORT_WHATSAPP||'',fee:0,deliveryCost:null,...value}
+ // The previous checkout added the legacy 8 TND charge to delivery-inclusive prices.
+ if(!value.deliveryFeeConfigured&&settings.fee===8)settings.fee=0
+ return settings
 }
 export function validateSettings(body){
  const settings={}
@@ -37,6 +40,7 @@ export function validateSettings(body){
  check(body.deliveryCost===null||validAmount(body.deliveryCost),'Coût de livraison invalide.')
  settings.deliveryCost=body.deliveryCost
  settings.fee=body.fee
+ settings.deliveryFeeConfigured=true
  return settings
 }
 export function createOrder(products,settings,body){
