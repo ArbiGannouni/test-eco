@@ -47,7 +47,7 @@ with tempfile.TemporaryDirectory() as d, sync_playwright() as p:
   t.set_viewport_size({'width':360,'height':760})
   assert t.request.get(origin+'/sitemap.xml').text().count('<loc>')==9
   assert t.request.get(origin+'/robots.txt').ok
-  for endpoint in ['admin','products','status','restore','manual','push-key']:
+  for endpoint in ['admin','products','status','restore','manual','push-key','reset-visits']:
    assert t.request.post(origin+'/api/'+endpoint,data={}).status==401
   assert t.locator('article').count()==8
   assert not t.locator('[data-action=Deals]').count()
@@ -97,6 +97,19 @@ with tempfile.TemporaryDirectory() as d, sync_playwright() as p:
   password=str(uuid.uuid4())
   assert api('login',dict(email='owner@example.com',password=pathlib.Path(d+'/Admin-password.txt').read_text().strip(),newPassword=password))['ok']
   t.reload()
+  t.wait_for_selector('#resetVisits')
+  assert t.inner_text('#visitCount')=='37'
+  t.set_viewport_size({'width':360,'height':760})
+  assert t.locator('#visitPanel').evaluate('el=>el.scrollWidth<=el.clientWidth')
+  t.once('dialog',lambda popup:popup.dismiss())
+  t.click('#resetVisits')
+  assert t.inner_text('#visitCount')=='37'
+  t.once('dialog',lambda popup:popup.accept())
+  t.click('#resetVisits')
+  t.wait_for_selector('#visitCount:text-is("0")')
+  assert api('admin',{})['visits']==37
+  assert 'Lieu inconnu' in t.inner_text('#insights')
+  t.set_viewport_size({'width':1280,'height':900})
   t.click('.tabs [data-action="dashboard:Orders"]')
   t.click('#orderList [data-action^="manage:"]')
   t.select_option('#manage [name=status]','Confirmed')

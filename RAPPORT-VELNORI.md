@@ -41,3 +41,13 @@ La restauration refuse un changement de prix ou de promotion, un produit existan
 
 - Vérifier HTTPS, /robots.txt, /sitemap.xml et les huit fiches. Contrôler les redirections permanentes de velnori.vercel.app et test-eco-three.vercel.app pour l’accueil, les produits, robots et sitemap. Les API et /commandes/ restent sur leur origine. Les cookies sont propres à chaque domaine. Se reconnecter sur velnori.me si nécessaire.
 - Web Push existant réutilisé. Seul le numéro de commande est envoyé à l’appareil. Sur l’Oppo, ouvrir https://velnori.me/commandes/ dans Chrome et autoriser les notifications. Utiliser « Réparer les notifications » si nécessaire. Lancer « Tester en arrière-plan » puis revenir à l’accueil. Vérifier les réglages de données et de batterie de Chrome et de l’application. Le système choisit le son en arrière-plan et peut suspendre la réception après un arrêt forcé.
+
+## Mise à jour du compteur de visites
+
+Dans **Vue d’ensemble**, les cartes du jour et du mois se basent sur le calendrier de Tunis. Les ventilations par jour, mois et lieu utilisent les filtres de dates et affichent les périodes avec activité. Les visites sont comptées par session quotidienne, sans identification des personnes uniques.
+
+Le bouton **Réinitialiser les visites** demande confirmation et mémorise le total actuel comme point de départ pour tous les administrateurs. Il conserve le total historique, les statistiques, le taux de conversion et les commandes. Cette préférence reste propre à la base de destination lors d’une restauration.
+
+Vercel fournit le pays et la ville approximative pour les nouvelles visites lorsque disponibles. Les compteurs de localisation sont agrégés par jour, sans GPS ni adresse IP enregistrée dans les statistiques. Les visites antérieures sans position restent dans « Lieu inconnu ». Aucun compte Google Analytics nécessaire.
+
+Trois tests Node supplémentaires, les essais PostgreSQL et le parcours Chromium ont réussi. Les tests couvrent le filtrage par date, les lieux inconnus, le refus hors session, l’annulation et la confirmation de la remise à zéro. La géolocalisation réelle reste à vérifier après publication sur Vercel.

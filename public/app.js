@@ -417,7 +417,7 @@ function info(key,id){
  const texts={
  livraison:`Livraison en Tunisie. ${fee()?'Frais par commande : '+money(fee())+'.':'Les frais de livraison sont inclus dans les prix affichés.'} Vous payez à la réception. Nous confirmons la disponibilité, l’adresse et le délai par téléphone avant l’expédition. Consultez votre lien de suivi pour connaître le dernier statut communiqué par la boutique.`,
  retours:'Pour demander un retour, écrivez-nous sur WhatsApp ou contactez-nous par téléphone en indiquant votre numéro de commande. Dites-nous si vous souhaitez vous rétracter ou si le produit présente un problème. Conservez une preuve de votre demande et de votre envoi. Contactez-nous pour connaître l’adresse de retour et le mode de remboursement.',
- confidentialite:'Nous utilisons vos nom, téléphone, adresse et articles commandés pour confirmer, livrer et suivre votre commande et traiter les retours. Les données nécessaires à la livraison peuvent être communiquées au fournisseur et au transporteur. La boutique est hébergée par Vercel et utilise Neon pour les commandes. Le panier, les favoris et le dernier lien de suivi sont conservés dans votre navigateur. Nous comptons les visites, les consultations de produits et les intentions d’achat par session, sans identifiant personnel dans ces compteurs. Nous conservons aussi la source de campagne avec la commande (TikTok, Facebook, Instagram ou trafic direct et autres). La protection contre les abus utilise temporairement une empreinte de connexion. WhatsApp est un service externe accessible à votre initiative. Contactez-nous pour demander l’accès, la correction ou la suppression de vos données, sous réserve des obligations légales de conservation.',
+ confidentialite:'Nous utilisons vos nom, téléphone, adresse et articles commandés pour confirmer, livrer et suivre votre commande et traiter les retours. Les données nécessaires à la livraison peuvent être communiquées au fournisseur et au transporteur. La boutique est hébergée par Vercel et utilise Neon pour les commandes. Le panier, les favoris et le dernier lien de suivi sont conservés dans votre navigateur. Nous comptons les visites, les consultations de produits et les intentions d’achat par session, sans identifiant personnel dans ces compteurs. Nous conservons aussi la source de campagne avec la commande (TikTok, Facebook, Instagram ou trafic direct et autres). La ville et le pays estimés par Vercel sont comptés par jour sans conserver votre adresse IP dans ces statistiques. La protection contre les abus utilise temporairement une empreinte de connexion. WhatsApp est un service externe accessible à votre initiative. Contactez-nous pour demander l’accès, la correction ou la suppression de vos données, sous réserve des obligations légales de conservation.',
  cgv:'Les prix sont en dinars tunisiens. Le récapitulatif indique les quantités, les frais éventuels et le total avant validation. Le paiement se fait à la livraison. La commande est soumise à confirmation de disponibilité et de livraison par téléphone. Pour demander une modification ou une annulation, contactez-nous rapidement avec la référence. Les conditions de retour et les garanties prévues par la loi restent applicables.'
  }
  main.innerHTML=`<section class="info"><button data-action="home">← Boutique</button><h1>${title}</h1><div id="pageText"></div><p>${esc([settings.seller||theme.name,settings.sellerAddress].filter(Boolean).join(' · '))}${settings.whatsapp?` · <a href="tel:+${esc(settings.whatsapp)}">+${esc(settings.whatsapp)}</a>`:''}</p>${whatsapp()}</section>`
@@ -450,9 +450,9 @@ const tabs={Overview:'Vue d’ensemble',Orders:'Commandes',Products:'Produits',C
 let filters={kind:'real',search:'',status:'',from:'',to:'',sent:'',archive:'active'}
 const statusOptions=status=>Object.entries(statuses).map(([k,s])=>`<option value="${k}" ${status===k?'selected':''}>${s}</option>`).join('')
 const amountField=(label,k,v)=>`<label>${label}<input type="number" name="${k}" value="${esc(v)}" min="0" step="0.001"></label>`
-import {insights} from './insights.js'
+import {visitPanel,insights} from './insights.js'
 function overview(){
- return `<div class="filterBar" id="period"><label>Du<input id="from" type="date"></label><label>Au<input id="to" type="date"></label></div>
+ return `<section id="visitPanel">${visitPanel(adminData)}</section><h3>Statistiques par période</h3><div class="filterBar" id="period"><label>Du<input id="from" type="date"></label><label>Au<input id="to" type="date"></label></div>
  <div id="insights">${insights(adminData,esc)}</div>
  <p>${orders.filter(o=>o.test).length} commande(s) de test exclue(s).</p>
  <p>${rawProducts.filter(low).length} article(s) en stock faible.</p>
@@ -604,6 +604,14 @@ async function dashboard(t='Overview'){
  <div id="catalogTools"></div>`}
  </section>`
  mountAlerts($('#orderAlerts'),api,()=>dashboard('Orders'))
+ if(t==='Overview')$('#visitPanel').onclick=async e=>{
+  if(e.target.id!=='resetVisits'||!confirm('Remettre le compteur de visites à zéro ? Les statistiques par date, la conversion et les commandes seront conservées.'))return
+  e.target.disabled=true
+  try{
+   await api('reset-visits',{confirm:true})
+   if(e.target.isConnected)await dashboard('Overview')
+  }finally{e.target.disabled=false}
+ }
  if(t==='Overview')$('#period').oninput=()=>$('#insights').innerHTML=insights(adminData,esc,$('#from').value,$('#to').value)
  if(t==='Products')catalogTools()
  if(t==='Products')submit($('#inventory'),async data=>{

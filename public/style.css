@@ -294,3 +294,11 @@ html[dir=rtl] #hero .copy,html[dir=rtl] .search{direction:rtl}
  .admin .line{min-width:0}
  #popup .purchase button{width:100%}
 }
+.counterActions{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin:14px 0}
+.trafficRows{max-height:340px;overflow:auto;margin-block:10px}
+.admin .stats.traffic{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media(max-width:520px){
+ .admin .stats.traffic{gap:6px}
+ .admin .stats.traffic div{padding:12px 5px;text-align:center;font-size:12px}
+ .counterActions button{width:100%}
+}

@@ -1,3 +1,4 @@
+import {validLocationMetric} from './location.mjs'
 import {isDeepStrictEqual} from 'node:util'
 import {validateProducts,validateSettings,check,uuid,revision} from './commerce.mjs'
 import {validDesign} from './public/design.js'
@@ -22,7 +23,7 @@ export function prepareRestore(data,current){
  check(Number.isSafeInteger(data.visits)&&data.visits>=0)
  const metrics={...current.metrics}
  for(const [k,n] of Object.entries(data.metrics||{})){
-  check(/^\d{4}-\d\d-\d\d\/(direct|facebook|instagram|tiktok)\/(visit|product|cart)$/.test(k)&&Number.isSafeInteger(n)&&n>=0)
+  check((/^\d{4}-\d\d-\d\d\/(direct|facebook|instagram|tiktok)\/(visit|product|cart)$/.test(k)||validLocationMetric(k))&&Number.isSafeInteger(n)&&n>=0)
   metrics[k]=Math.max(n,metrics[k]||0)
  }
  const indexed=new Map(data.orders.map(o=>[o.id,o]))

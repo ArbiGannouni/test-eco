@@ -78,20 +78,42 @@ export async function withinLimit(route,client,limit){
  const result=await pool.query("INSERT INTO velnori_limits VALUES($1,1,now()+interval '2 minutes') ON CONFLICT(bucket) DO UPDATE SET hits=velnori_limits.hits+1 RETURNING hits",[bucket])
  return result.rows[0].hits<=limit
 }
-export async function visit({event='visit',source='direct'}={}){
+import {locationKey} from './location.mjs'
+export async function visit({event='visit',source='direct'}={},headers){
  check(['visit','product','cart'].includes(event)&&sources.includes(source))
- const key=[day(),source,event].join('/')
+ const date=day(),keys=[[date,source,event].join('/')]
+ if(event==='visit')keys.push(date+'/geo/'+locationKey(headers))
  if(!pool){
   if(hosted)return
-  const metrics={...local.metrics,[key]:(local.metrics?.[key]||0)+1}
+  const metrics={...local.metrics}
+  for(const key of keys)metrics[key]=(metrics[key]||0)+1
   save({...local,metrics,visits:(local.visits||0)+Number(event==='visit')})
   return
  }
  await database()
- await pool.query(`INSERT INTO nuvora_data VALUES('metrics',jsonb_build_object($1::text,1))
- ON CONFLICT(key) DO UPDATE SET value=jsonb_set(nuvora_data.value,ARRAY[$1::text],to_jsonb(coalesce((nuvora_data.value->>$1::text)::int,0)+1))`,[key])
- if(event!=='visit')return
- await pool.query("INSERT INTO nuvora_data VALUES('visits','1') ON CONFLICT(key) DO UPDATE SET value=to_jsonb((nuvora_data.value::bigint)+1)")
+ // Update date, location and lifetime counts together, even with concurrent visits.
+ await pool.query(`WITH counted AS (
+   INSERT INTO nuvora_data VALUES('metrics',(SELECT jsonb_object_agg(k,1) FROM unnest($1::text[]) AS k))
+   ON CONFLICT(key) DO UPDATE SET value=nuvora_data.value ||
+     (SELECT jsonb_object_agg(k,coalesce((nuvora_data.value->>k)::bigint,0)+1) FROM unnest($1::text[]) AS k)
+   RETURNING key
+  )
+  INSERT INTO nuvora_data SELECT 'visits','1'::jsonb FROM counted WHERE $2::boolean
+  ON CONFLICT(key) DO UPDATE SET value=to_jsonb(nuvora_data.value::bigint+1)`,[keys,event==='visit'])
+}
+export async function resetVisits({confirm}){
+ check(confirm===true,'Confirmation requise.')
+ const at=new Date().toISOString()
+ if(!pool){
+  const visitReset={at,baseline:local.visits||0}
+  save({...local,visitReset})
+  return visitReset
+ }
+ await database()
+ const result=await pool.query(`INSERT INTO nuvora_data VALUES('visitReset',jsonb_build_object(
+  'at',$1::text,'baseline',coalesce((SELECT value::bigint FROM nuvora_data WHERE key='visits'),0)))
+  ON CONFLICT(key) DO UPDATE SET value=excluded.value RETURNING value`,[at])
+ return result.rows[0].value
 }
 export async function lookup(id,manual=false){
  check(uuid(id),'Lien de suivi invalide.')
