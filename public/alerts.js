@@ -7,6 +7,7 @@ let panel
 let currentUnlock
 const soundPreference='velnori-order-sound'
 const pushPreference='velnori-background-notifications'
+let waitingForSound=false
 let enabled=localStorage.getItem(soundPreference)==='on'
 
 async function resumeSound(){
@@ -32,8 +33,9 @@ function ring(){
 
 export function mountAlerts(root,api,openOrders){
  panel=root
- root.innerHTML='<button class="outline" data-sound>Activer le son</button><button class="outline" data-push>Activer les notifications</button><button class="outline" data-test-push hidden>Tester en arrière-plan</button><span role="status"></span><button class="link" data-open hidden>Voir les commandes</button>'
+ root.innerHTML='<button class="outline" data-sound>Activer le son</button><button class="outline" data-test-sound>Tester le son</button><button class="outline" data-push>Activer les notifications</button><button class="outline" data-test-push hidden>Tester en arrière-plan</button><span role="status"></span><button class="link" data-open hidden>Voir les commandes</button>'
  const button=root.querySelector('[data-sound]')
+ const testSound=root.querySelector('[data-test-sound]')
  const push=root.querySelector('[data-push]')
  const testPush=root.querySelector('[data-test-push]')
  const message=root.querySelector('[role=status]')
@@ -121,12 +123,23 @@ export function mountAlerts(root,api,openOrders){
   message.textContent=pushError||(enabled&&audio?.state!=='running'?'Son mémorisé. Touchez l’écran pour le réactiver.':pending?`${pending} nouvelle(s) commande(s)`:'Alertes quand le tableau de bord est ouvert')
   open.hidden=!pending
  }
+ testSound.onclick=async()=>{
+  try{
+   await resumeSound()
+   enabled=true
+   waitingForSound=false
+   localStorage.setItem(soundPreference,'on')
+   ring()
+   render()
+  }catch{message.textContent='Son indisponible. Vérifiez le volume multimédia.'}
+ }
  button.onclick=async()=>{
   try{
-   if(enabled&&audio?.state==='running'){enabled=false}
+   if(enabled&&audio?.state==='running'){enabled=false;waitingForSound=false}
    else{
     await resumeSound()
     enabled=true
+    waitingForSound=false
     ring()
    }
    localStorage.setItem(soundPreference,enabled?'on':'off')
@@ -134,8 +147,11 @@ export function mountAlerts(root,api,openOrders){
   }catch{message.textContent='Son indisponible sur cet appareil.'}
  }
  const unlock=event=>{
-  if(event.target.closest('[data-sound]')||!root.isConnected||!enabled||audio?.state==='running')return
-  resumeSound().then(render).catch(()=>{})
+  if(event.target.closest('[data-sound],[data-test-sound]')||!root.isConnected||!enabled||audio?.state==='running')return
+  resumeSound().then(()=>{
+   if(waitingForSound){ring();waitingForSound=false}
+   render()
+  }).catch(()=>{})
  }
  if(currentUnlock)document.removeEventListener('click',currentUnlock)
  currentUnlock=unlock
@@ -152,7 +168,10 @@ export function mountAlerts(root,api,openOrders){
    if(seen){
     const count=orders.filter(o=>!seen.has(o.id)).length
     pending+=count
-    if(count&&enabled&&audio?.state==='running')ring()
+    if(count&&enabled){
+     if(audio?.state==='running')ring()
+     else waitingForSound=true
+    }
    }
    seen=next
    if(root.isConnected)render()
