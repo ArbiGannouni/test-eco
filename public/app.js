@@ -29,7 +29,7 @@ function modal(title,body){
 }
 popup.onclick=e=>{if(e.target===popup&& !popup.matches(':hover'))popup.close()}
 async function api(route,data){
- const r=await fetch('/api/'+route,data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{signal:AbortSignal.timeout(15000)})
+ const r=await fetch('/api/'+route,data?{keepalive:route==='push-test',method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{signal:AbortSignal.timeout(15000)})
  const out=await r.json().catch(()=>({error:'Réponse indisponible. Réessayez.'}))
  if(r.status===401){admin=false;orders=[];rawProducts=[];adminData={};if(mode==='Dashboard')signIn();throw Error('Veuillez vous reconnecter.')}
  if(!r.ok)throw Error(out.error||'Enregistrement impossible.')

@@ -22,7 +22,7 @@ function lock(){
  message.textContent='Connectez-vous pour consulter les commandes.'
 }
 async function api(route,data={}){
- const response=await fetch('/api/'+route,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),cache:'no-store',signal:AbortSignal.timeout(16000)})
+ const response=await fetch('/api/'+route,{keepalive:route==='push-test',method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),cache:'no-store',signal:AbortSignal.timeout(16000)})
  if(response.status===401){lock();throw Error('Connectez-vous pour consulter les commandes.')}
  const result=await response.json()
  if(!response.ok)throw Error(result.error||'Réessayez dans un instant.')
@@ -99,6 +99,10 @@ $('exit').onclick=async()=>{
 $('query').oninput=render
 $('filter').onchange=render
 $('reload').onclick=()=>refresh?.()
+$('pushState').onclick=()=>{
+ $('alerts').hidden=false
+ $('settings').setAttribute('aria-expanded','true')
+}
 $('settings').onclick=()=>{
  $('alerts').hidden=!$('alerts').hidden
  $('settings').setAttribute('aria-expanded',String(!$('alerts').hidden))

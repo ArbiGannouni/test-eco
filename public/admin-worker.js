@@ -3,11 +3,20 @@ self.addEventListener('install',()=>self.skipWaiting())
 self.addEventListener('activate',event=>event.waitUntil(self.clients.claim()))
 self.addEventListener('push',event=>{
  const {number,test}=event.data?.json()||{}
- event.waitUntil(self.registration.showNotification(test?'Test en arrière-plan · Velnori':'Nouvelle commande · Velnori',{
+ event.waitUntil((async()=>{
+  await self.registration.showNotification(test?'Test en arrière-plan · Velnori':'Nouvelle commande · Velnori',{
   body:test?'Les notifications fonctionnent sur cet appareil.':number||'Ouvrez le tableau de bord.',
   icon:'/admin-192.png',
+  silent:false,
   tag:test?'velnori-test':number||'velnori-order'
- }))
+  })
+  // Only store the time and kind, never order data.
+  const receipt={time:Date.now(),test:Boolean(test)}
+  const cache=await caches.open('velnori-alerts')
+  await cache.put('/last-alert',Response.json(receipt))
+  const clients=await self.clients.matchAll({type:'window',includeUncontrolled:true})
+  for(const client of clients)client.postMessage('alert-shown')
+ })())
 })
 self.addEventListener('notificationclick',event=>{
  event.notification.close()

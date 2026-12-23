@@ -21,14 +21,26 @@ export async function subscribe({subscription,remove}){
  return {}
 }
 
+// Retry transient provider failures once, keeping the same notification tag.
+async function deliver(subscription,payload,TTL){
+ const options={vapidDetails:{subject:'https://velnori.vercel.app',...keys},TTL,urgency:'high',timeout:3500}
+ const send=()=>webpush.sendNotification(subscription,JSON.stringify(payload),options)
+ try{return await send()}
+ catch(error){
+  if(![500,502,503,504].includes(error.statusCode)&&!['ECONNRESET','EAI_AGAIN','ETIMEDOUT'].includes(error.code))throw error
+  const delay=Number(error.headers?.['retry-after']??0.5)
+  if(!Number.isFinite(delay)||delay>2)throw error
+  await new Promise(resolve=>setTimeout(resolve,Math.max(500,delay*1000)))
+  return send()
+ }
+}
+
 export async function notifyOrder(order){
  if(!keys||!pool)return
  const {rows}=await pool.query('SELECT endpoint,subscription FROM nuvora_push')
  await Promise.allSettled(rows.map(async ({endpoint,subscription})=>{
   try{
-   await webpush.sendNotification(subscription,JSON.stringify({number:order.number}),{
-    vapidDetails:{subject:'https://velnori.vercel.app',...keys},TTL:86400,urgency:'high',timeout:3500
-   })
+   await deliver(subscription,{number:order.number},86400)
   }catch(error){
    if([404,410].includes(error.statusCode)){
     await pool.query('DELETE FROM nuvora_push WHERE endpoint=$1',[endpoint])
@@ -47,11 +59,10 @@ export async function testNotification({endpoint}){
  check(rows.length,'Activez les notifications sur cet appareil.')
  await new Promise(resolve=>setTimeout(resolve,6000))
  try{
-  await webpush.sendNotification(rows[0].subscription,JSON.stringify({test:true}),{
-   vapidDetails:{subject:'https://velnori.vercel.app',...keys},TTL:60,urgency:'high',timeout:3500
-  })
- }catch{
-  check(false,'Envoi impossible. Réactivez les notifications et réessayez.')
+  await deliver(rows[0].subscription,{test:true},300)
+ }catch(error){
+  console.error('Push test rejected',error.statusCode||'transport error')
+  check(false,[401,403,404,410].includes(error.statusCode)?'Abonnement refusé. Touchez « Réparer les notifications ».':'Envoi impossible. Réessayez dans un instant.')
  }
  return {}
 }

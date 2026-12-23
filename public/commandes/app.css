@@ -32,3 +32,7 @@ summary span{border-radius:20px;padding:4px 10px;font-size:12px;background:#ebe9
 details[open] summary{border-bottom:1px solid #eee;padding-bottom:12px}
 a{display:inline-block;color:#5442b5}
 @media(display-mode:standalone){aside{display:none}}
+
+#pushState{width:100%;background:#fff0d4;color:#8f4800}
+#pushState[data-ready=true]{background:#dcf7ea;color:#106444}
+#alerts [hidden]{display:none!important}
