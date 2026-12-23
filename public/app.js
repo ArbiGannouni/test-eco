@@ -454,7 +454,12 @@ const statusOptions=status=>Object.entries(statuses).map(([k,s])=>`<option value
 const amountField=(label,k,v)=>`<label>${label}<input type="number" name="${k}" value="${esc(v)}" min="0" step="0.001"></label>`
 import {visitPanel,insights} from './insights.js'
 function overview(){
- return `<section id="visitPanel">${visitPanel(adminData)}</section><h3>Statistiques par période</h3><div class="filterBar" id="period"><label>Du<input id="from" type="date"></label><label>Au<input id="to" type="date"></label></div>
+ return `<section id="visitPanel">${visitPanel(adminData)}</section><h3>Statistiques par période</h3>
+ <div class="filterBar" id="period">
+  <label>Du<input id="from" type="date"></label>
+  <label>Au<input id="to" type="date"></label>
+  <button type="button" class="outline" id="resetPeriod">Réinitialiser la période</button>
+ </div>
  <div id="insights">${insights(adminData,esc)}</div>
  <p>${orders.filter(o=>o.test).length} commande(s) de test exclue(s).</p>
  <p>${rawProducts.filter(low).length} article(s) en stock faible.</p>
@@ -614,7 +619,18 @@ async function dashboard(t='Overview'){
    if(e.target.isConnected)await dashboard('Overview')
   }finally{e.target.disabled=false}
  }
- if(t==='Overview')$('#period').oninput=()=>$('#insights').innerHTML=insights(adminData,esc,$('#from').value,$('#to').value)
+ if(t==='Overview'){
+  const from=$('#from'),to=$('#to')
+  const renderPeriod=()=>{
+   $('#insights').innerHTML=insights(adminData,esc,from.value,to.value)
+  }
+  $('#period').oninput=renderPeriod
+  $('#resetPeriod').onclick=()=>{
+   from.value=''
+   to.value=''
+   renderPeriod()
+  }
+ }
  if(t==='Products')catalogTools()
  if(t==='Products')submit($('#inventory'),async data=>{
   const value=k=>data[k]===''?null:Number(data[k])
