@@ -125,3 +125,15 @@ export async function recentOrderAlerts(){
  if(!pool)return (local?.orders||[]).slice(0,100).map(({id,number})=>({id,number}))
  return (await pool.query("SELECT id, value->>'number' AS number FROM nuvora_orders ORDER BY created DESC, id DESC LIMIT 100")).rows
 }
+
+export async function mobileOrders(){
+ await database()
+ const list=pool?(await pool.query(`SELECT value FROM nuvora_orders
+   WHERE value->>'archived' IS DISTINCT FROM 'true' AND value->>'test' IS DISTINCT FROM 'true'
+   ORDER BY created DESC, id DESC LIMIT 100`)).rows.map(r=>r.value)
+   :local.orders.filter(o=>!o.archived&&!o.test).slice(0,100)
+ return list.map(({id,number,version,date,status,customer,phone,region,city,address,total,currency,items})=>({
+   id,number,version,date,status,customer,phone,region,city,address,total,currency,
+   items:items.map(({name,q})=>({name,q}))
+ }))
+}

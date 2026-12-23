@@ -1,0 +1,34 @@
+@font-face{font-family:Inter;src:url(/inter.woff2)}
+*{box-sizing:border-box}
+body{font:15px/1.5 Inter,sans-serif;margin:auto;background:#f7f7fb;color:#181720;max-width:680px;padding:0 16px 40px}
+header,.tools,summary{display:flex;align-items:center;gap:8px}
+header{padding:20px 0}
+header img{height:28px}
+header img+img{height:20px}
+#exit{margin-left:auto;font-size:13px}
+h1{letter-spacing:-1.5px;margin:8px 0}
+h2{font-size:19px;margin:0}
+p,[role=status]{font-size:14px;color:#565565;overflow-wrap:anywhere}
+button,input,select,a{font:inherit;background:white;border:1px solid #dedee8;padding:10px 12px;border-radius:12px;color:inherit;min-height:44px;min-width:0}
+button,a,summary{cursor:pointer;font-weight:600}
+button:disabled{opacity:.55}
+input,select{width:100%;font-size:16px}
+select{width:auto;max-width:49%}
+.tools{margin:12px 0;flex-wrap:wrap}
+.tools>*{flex:1}
+#settings{flex:2}
+form,details,#alerts,aside{background:white;padding:16px;border-radius:18px;margin:12px 0;overflow-wrap:anywhere}
+label,input,form button,#alerts>*{display:block;width:100%;margin-top:10px}
+[hidden]{display:none!important}
+.primary,#install{background:#181720;color:white}
+summary{list-style:none;justify-content:space-between;flex-wrap:wrap}
+summary::-webkit-details-marker{display:none}
+summary small{display:block;color:#69687b;font-weight:400}
+summary strong{font-size:14px}
+summary span{border-radius:20px;padding:4px 10px;font-size:12px;background:#ebe9ff;color:#5442b5}
+.Pending{background:#fff0d4;color:#8f4800}
+.Delivered,.Confirmed{background:#dcf7ea;color:#106444}
+.Cancelled,.Returned{background:#ffe5eb;color:#962747}
+details[open] summary{border-bottom:1px solid #eee;padding-bottom:12px}
+a{display:inline-block;color:#5442b5}
+@media(display-mode:standalone){aside{display:none}}

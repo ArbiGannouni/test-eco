@@ -4,7 +4,7 @@ import {revision,config} from './commerce.mjs'
 import {randomUUID} from 'node:crypto'
 import {authorized, login, logout} from './auth.mjs'
 import {validDesign} from './public/design.js'
-import {design,publish,loadImage,saveImage,catalog,orders,setting,change,lookup,visit,recentOrderAlerts,hosted,pool} from './storage.mjs'
+import {mobileOrders,design,publish,loadImage,saveImage,catalog,orders,setting,change,lookup,visit,recentOrderAlerts,hosted,pool} from './storage.mjs'
 const demo=process.env.LIVE_CHECKOUT!=='true'||(hosted&&!pool)
 export default async function handler(req,res){
  const url=new URL(req.url,'http://localhost').pathname
@@ -64,6 +64,11 @@ export default async function handler(req,res){
  if(url==="/api/push-test")return send(await testNotification(body))
  if(url==='/api/push-key')return send({key:pushKey})
  if(url==='/api/push-subscription')return send(await subscribe(body))
+ if(url==='/api/mobile-orders'){
+  const list=await mobileOrders()
+  const token=revision(list.map(o=>[o.id,o.version]))
+  return send(body.token===token?{token}:{token,orders:list})
+ }
  if(url==='/api/order-alerts')return send({orders:await recentOrderAlerts()})
  if(url!=='/api/admin')return send({},404)
  const [products,list,settings,visits,theme]=await Promise.all([catalog(),orders(),setting('settings'),setting('visits',0),design()])

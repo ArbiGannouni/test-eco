@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#181720">
+<meta name="robots" content="noindex,nofollow">
+<title>Velnori Commandes</title>
+<link rel="manifest" href="/commandes/app.webmanifest">
+<link rel="apple-touch-icon" href="/admin-192.png">
+<link rel="stylesheet" href="/commandes/app.css">
+<script type="module" src="/commandes/app.js"></script>
+</head>
+<body>
+<header><img src="/velnori-mark.svg" alt=""><img src="/velnori-wordmark.svg" alt="Velnori"><button id="exit" hidden>Déconnexion</button></header>
+<main>
+<h1>Commandes</h1>
+<p id="message" role="status">Connexion en cours…</p>
+<form id="login" method="post" hidden>
+<h2>Accès administrateur</h2>
+<label>Adresse e-mail<input type="email" autocomplete="username" name="email" required></label>
+<label>Mot de passe<input type="password" autocomplete="current-password" name="password" required></label>
+<button class="primary">Se connecter</button>
+</form>
+<section id="inbox" hidden>
+<div class="tools"><button id="reload">Actualiser</button><button id="settings" aria-expanded="false">Son et notifications</button></div>
+<div id="alerts" hidden></div>
+<div class="tools"><input id="query" type="search" placeholder="Nom, tél., référence" aria-label="Rechercher"><select id="filter" aria-label="Statut"><option value="">Tous les statuts</option></select></div>
+<p id="count"></p><div id="list"></div>
+</section>
+<aside><button id="install" hidden>Installer Velnori Commandes</button><p id="help">Pour installer l’application, ouvrez le menu de Chrome ou le partage de Safari, puis « Ajouter à l’écran d’accueil ».</p></aside>
+</main>
+</body></html>

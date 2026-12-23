@@ -53,7 +53,7 @@ function fallbackChime(){
  }
 }
 
-export function mountAlerts(root,api,openOrders){
+export function mountAlerts(root,api,openOrders,loadAlerts=()=>api('order-alerts',{})){
  panel=root
  root.innerHTML='<button class="outline" data-sound>Activer le son</button><button class="outline" data-test-sound>Tester le son</button><button class="outline" data-push>Activer les notifications</button><button class="outline" data-test-push hidden>Tester en arrière-plan</button><span role="status"></span><button class="link" data-open hidden>Voir les commandes</button>'
  const button=root.querySelector('[data-sound]')
@@ -185,7 +185,7 @@ export function mountAlerts(root,api,openOrders){
   if(document.hidden||busy)return
   busy=true
   try{
-   const {orders}=await api('order-alerts',{})
+   const {orders}=await loadAlerts()
    const next=new Set(orders.map(o=>o.id))
    if(seen){
     const count=orders.filter(o=>!seen.has(o.id)).length
@@ -204,4 +204,5 @@ export function mountAlerts(root,api,openOrders){
  render()
  poll()
  timer=setInterval(poll,10000)
+ return poll
 }

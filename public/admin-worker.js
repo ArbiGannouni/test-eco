@@ -11,5 +11,11 @@ self.addEventListener('push',event=>{
 })
 self.addEventListener('notificationclick',event=>{
  event.notification.close()
- event.waitUntil(self.clients.openWindow('/?admin-app#dashboard'))
+ event.waitUntil((async()=>{
+  const windows=await self.clients.matchAll({type:'window',includeUncontrolled:true})
+  const app=windows.find(client=>new URL(client.url).pathname.startsWith('/commandes/'))
+  if(!app)return self.clients.openWindow('/commandes/')
+  app.postMessage('refresh-orders')
+  return app.focus()
+ })())
 })
