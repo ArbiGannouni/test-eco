@@ -1,4 +1,4 @@
-import {defaults,fonts,layouts,blankSlide,validDesign} from './design.js'
+import {bannerIntervals,defaults,fonts,layouts,blankSlide,validDesign} from './design.js'
 
 export async function upload(file,api){
  if(!file||!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>15000000)throw Error('Choisissez un fichier PNG, JPEG ou WebP de moins de 15 Mo.')
@@ -19,7 +19,7 @@ export function studio({root,theme,products,esc,api,toast,apply}){
  let draft=structuredClone(theme),index=0,panel='Bannières',mobile=false,dirty=false
  try{
   const saved=JSON.parse(localStorage.getItem(key))
-  if(saved&&validDesign(saved)){draft=saved;dirty=true}
+  if(saved&&validDesign(saved)){draft={bannerInterval:defaults.bannerInterval,...saved};dirty=true}
  }catch{}
  root.innerHTML=`<div class="tools"><div><strong>Design de la boutique</strong><span id="state" role="status"></span></div>
  <button data-do="discard">Annuler</button><button data-do="publish" class="primary">Publier</button></div>
@@ -60,7 +60,8 @@ export function studio({root,theme,products,esc,api,toast,apply}){
  function draw(){
  const s=draft.slides[index]
  if(panel==='Bannières'){
- fields.innerHTML=`<div class="strip">${draft.slides.map((_,i)=>`<button data-index="${i}" class="${index===i?'chosen':''}">${i+1}</button>`).join('')}<button data-do="add" ${draft.slides.length>=12?'disabled':''}>+ Ajouter</button></div>`+
+ fields.innerHTML=options(draft,'bannerInterval','Défilement automatique',bannerIntervals.map(n=>[n,n?'Toutes les '+n+' secondes':'Désactivé']))+
+ `<div class="strip">${draft.slides.map((_,i)=>`<button data-index="${i}" class="${index===i?'chosen':''}">${i+1}</button>`).join('')}<button data-do="add" ${draft.slides.length>=12?'disabled':''}>+ Ajouter</button></div>`+
  (!s?'<p>Ajoutez une bannière pour commencer.</p>':
  `<div class="strip"><button data-do="prev" ${index?'':'disabled'}>← Avancer</button><button data-do="next" ${index<draft.slides.length-1?'':'disabled'}>Reculer →</button><button data-do="remove">Supprimer</button></div>`+
  image(s,'image','Image de bannière · lien HTTPS ou fichier')+
@@ -82,6 +83,7 @@ export function studio({root,theme,products,esc,api,toast,apply}){
  fields.scrollTop=0
  }
  function target(el){
+ if(el.dataset.field==='bannerInterval')return draft
  const section=el.closest('[data-cat]')
  if(!section)return panel==='Bannières'?draft.slides[index]:draft
  const name=section.dataset.cat

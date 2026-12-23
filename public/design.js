@@ -1,10 +1,11 @@
 export const fonts={Inter:'Inter, Arial, sans-serif',Classic:'Georgia, serif',Modern:'Arial, sans-serif',Rounded:'"Trebuchet MS", sans-serif',Mono:'monospace'}
 export const layouts=['Product','Side photo','Full background']
 export const blankSlide={product:'',first:'Nouveautés',second:'',subtitle:'',badge:'SÉLECTION',button:'Découvrir',image:'',layout:'Side photo',start:'#f3f1ff',end:'#b4a2f7',ink:'#181720',price:true,rings:true,focus:50}
+export const bannerIntervals=[0,3,5,7,10]
 export const defaults={
  name:'Velnori',logo:'',icon:'',title:'Les essentiels du quotidien',announcement:'',footer:'© 2026 Velnori',
  accent:'#6944ec',background:'#ffffff',ink:'#181720',surface:'#f5f5f7',button:'#181720',buttonText:'#ffffff',
- font:'Inter',radius:19,columns:4,heading:'Tendances du moment',showBanner:true,showCategories:true,showDiscounts:true,motion:true,
+ font:'Inter',radius:19,columns:4,heading:'Tendances du moment',showBanner:true,bannerInterval:5,showCategories:true,showDiscounts:true,motion:true,
  categories:[],
  slides:[
  {...blankSlide,product:'101',first:'Big sound.',second:'Zero noise.',subtitle:'Apple AirPods Max in Silver',badge:'OFFRE DU JOUR',layout:'Product'},
@@ -26,7 +27,9 @@ export function validDesign(d){
     return sample.startsWith('#')?/^#[\da-f]{6}$/i.test(value):value.length<=160
   })
  }
- return check(d,defaults)&&d.name.trim()&&Object.hasOwn(fonts,d.font)&&[2,3,4,5].includes(d.columns)&&d.radius>=0&&d.radius<=36&&
+ if(!d||typeof d!=='object'||Array.isArray(d))return false
+ const interval=Object.hasOwn(d,'bannerInterval')?d.bannerInterval:defaults.bannerInterval
+ return bannerIntervals.includes(interval)&&check({bannerInterval:interval,...d},defaults)&&d.name.trim()&&Object.hasOwn(fonts,d.font)&&[2,3,4,5].includes(d.columns)&&d.radius>=0&&d.radius<=36&&
  d.categories.length<=100&&d.categories.every(c=>check(c,{name:'',image:''}))&&
  d.slides.length<=12&&d.slides.every(s=>check(s,blankSlide)&&layouts.includes(s.layout)&&s.focus>=0&&s.focus<=100&&/^[\w-]*$/.test(s.product))
 }

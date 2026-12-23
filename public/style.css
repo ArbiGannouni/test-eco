@@ -249,3 +249,8 @@ body:has(.store-loader) > :is(header,footer){display:none}
 @media(prefers-reduced-motion:reduce){
  .load-track::after{animation:none;margin:auto}
 }
+#hero [data-rotation]{font-size:12px;letter-spacing:1px}
+@media(max-width:600px){
+ #hero .dots{max-width:calc(89% - 126px);gap:clamp(2px,1vw,7px)}
+ #hero .dots button{min-width:4px}
+}

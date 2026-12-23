@@ -2,7 +2,7 @@ import {localities} from './localities.js'
 import {matchesProduct,availability,regions,pages,retail,statuses,costs,day,number,margin} from './commerce.js'
 import {mountAlerts} from './alerts.js'
 let settings={},adminData={},rawProducts=[]
-const frenchTheme=t=>({...t,title:t.title==='Shop everyday essentials'?'Les essentiels du quotidien':t.title,heading:t.heading==='Trending now'?'Tendances du moment':t.heading})
+const frenchTheme=t=>({bannerInterval:defaults.bannerInterval,...t,title:t.title==='Shop everyday essentials'?'Les essentiels du quotidien':t.title,heading:t.heading==='Trending now'?'Tendances du moment':t.heading})
 import {defaults,fonts,validImage} from './design.js'
 let theme=defaults
 const $=s=>document.querySelector(s), main=$('#main'),popup=$('#popup')
@@ -83,11 +83,42 @@ function shop(){
  main.innerHTML=`<section id="hero"></section>${theme.showCategories?'<div class="cats">'+cats()+'</div>':''}<section id="catalog"></section>`
  hero();grid()
 }
+const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)')
+let rotationTimer,rotationPaused=reducedMotion.matches
+function scheduleRotation(){
+ clearTimeout(rotationTimer)
+ const box=$('#hero')
+ if(!box||box.hidden||rotationPaused||document.hidden||!theme.bannerInterval||theme.slides.length<2)return
+ rotationTimer=setTimeout(()=>{
+  if(!box.isConnected)return
+  const bounds=box.getBoundingClientRect()
+  if(popup.open||bounds.bottom<=0||bounds.top>=innerHeight||box.querySelector(':focus-visible:not([data-rotation])')){
+   scheduleRotation()
+   return
+  }
+  hero(1)
+ },theme.bannerInterval*1000)
+}
+function rotationControl(){
+ const button=$('#hero [data-rotation]')
+ if(!button)return
+ button.setAttribute('aria-label',rotationPaused?'Reprendre le défilement':'Suspendre le défilement')
+ button.innerHTML=rotationPaused?'<span aria-hidden="true">▶</span>':'<span aria-hidden="true">❚❚</span>'
+}
+document.addEventListener('visibilitychange',scheduleRotation)
+reducedMotion.addEventListener('change',()=>{
+ rotationPaused=reducedMotion.matches
+ rotationControl()
+ scheduleRotation()
+})
 function hero(change=0){
+ clearTimeout(rotationTimer)
  const box=$('#hero'),list=theme.slides
  box.hidden=!theme.showBanner||!list.length
  if(box.hidden)return
  slide=(slide+change+list.length)%list.length
+ const focused=box.querySelector(':focus-visible')
+ const focusIndex=focused?[...box.querySelectorAll('button')].indexOf(focused):-1
  const s=list[slide],p=byId(s.product)||(!s.product&&products.find(item=>item.name===s.subtitle)),src=s.image||p?.image
  const action=p?'detail:'+p.id:'catalog'
  box.dataset.first=String(slide===0)
@@ -103,7 +134,15 @@ function hero(change=0){
  ${src?`<button class="visual" aria-label="Découvrir la sélection" data-action="${action}">${photo({image:src,name:s.first},true)}</button>`:''}
  ${s.price&&p?`<button class="tag" data-action="${action}">${price(p)}</button>`:''}
  ${list.length>1?`<div class="dots">${list.map((_,i)=>`<button aria-label="Bannière ${i+1}" class="${slide===i?'on':''}" data-action="hero:${i-slide}"></button>`).join('')}</div>
- <div class="arrows"><button aria-label="Bannière précédente" data-action="hero:-1">${icon('arrow-left',19)}</button><button aria-label="Bannière suivante" data-action="hero:1">${icon('arrow-right',19)}</button></div>`:''}`
+ <div class="arrows">${theme.bannerInterval?'<button data-rotation data-action="rotation"></button>':''}<button aria-label="Bannière précédente"  data-action="hero:-1">${icon('arrow-left',19)}</button><button aria-label="Bannière suivante" data-action="hero:1">${icon('arrow-right',19)}</button></div>`:''}`
+ rotationControl()
+ if(focusIndex>=0)box.querySelectorAll('button')[focusIndex]?.focus({preventScroll:true})
+ if(change&&theme.motion&&!reducedMotion.matches){
+  for(const el of box.querySelectorAll('.copy,.visual img')){
+   el.animate([{opacity:0,translate:(change>0?'24px':'-24px')+' 0'},{opacity:1,translate:'0 0'}],{duration:360,easing:'ease-out'})
+  }
+ }
+ scheduleRotation()
 }
 function searchFor(v){
  if(mode==='Dashboard'||mode==='Info'){history.replaceState(null,'','/');mode='Shop';shop();$('.search input').value=v;$('.search input').focus()}
@@ -598,6 +637,7 @@ document.addEventListener('visibilitychange',async()=>{
 })
 window.addEventListener('pageshow',e=>{if(e.persisted&&mode==='Dashboard')location.reload()})
 const actions={
+ rotation:()=>{rotationPaused=!rotationPaused;rotationControl();scheduleRotation()},
  manage,download,rename,archive:archiveOrder,
  catalog:()=>$('#catalog').scrollIntoView(),
  home,Shop:home,Categories:chooseCategory,Deals:()=>browse('Deals'),chooseCategory,
