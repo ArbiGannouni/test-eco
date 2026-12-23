@@ -15,7 +15,29 @@ async function resumeSound(){
  await audio.resume()
 }
 
-function ring(){
+let registerClip
+async function loadRegister(){
+ const response=await fetch('/caisse.mp3')
+ if(!response.ok)throw new Error('Son indisponible')
+ return audio.decodeAudioData(await response.arrayBuffer())
+}
+
+async function ring(){
+ try{
+  registerClip??=loadRegister()
+  const buffer=await registerClip
+  if(!enabled)return
+  const source=audio.createBufferSource()
+  source.buffer=buffer
+  source.connect(audio.destination)
+  source.start()
+ }catch{
+  registerClip=undefined
+  if(enabled)fallbackChime()
+ }
+}
+
+function fallbackChime(){
  const start=audio.currentTime
  for(const [index,frequency] of [880,1175,1568,1319].entries()){
   const at=start+index*.085
