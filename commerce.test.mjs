@@ -41,10 +41,15 @@ test('une seule réservation concurrente et renvoi du formulaire sans doublon',a
  process.chdir(dir)
  fs.writeFileSync('store.json',JSON.stringify({products:[item],orders:[]}))
  const db=await import('./storage.mjs')
- const req={...input,fee:8,total:79.8}
+ const req={...input}
  const results=await Promise.allSettled([db.change('order',req),db.change('order',{...req,requestId:randomUUID()})])
  assert.deepEqual(results.map(r=>r.status),['fulfilled','rejected'])
  assert.equal((await db.change('order',req)).id,results[0].value.id)
  assert.equal((await db.orders()).length,1)
  assert.equal((await db.catalog())[0].stock,0)
+})
+
+test('la localité doit appartenir au gouvernorat et le port est inclus par défaut',()=>{
+ assert.throws(()=>createOrder([{...item}],{}, {...input,city:'Sfax'}),/gouvernorat/)
+ assert.equal(createOrder([{...item}],{},input).fee,0)
 })

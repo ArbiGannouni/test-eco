@@ -1,3 +1,4 @@
+import {localities} from './localities.js'
 import {availability,regions,pages,retail,statuses,costs,day,number,margin} from './commerce.js'
 import {mountAlerts} from './alerts.js'
 let settings={},adminData={},rawProducts=[]
@@ -28,7 +29,7 @@ function modal(title,body){
 }
 popup.onclick=e=>{if(e.target===popup&& !popup.matches(':hover'))popup.close()}
 async function api(route,data){
- const r=await fetch('/api/'+route,data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{})
+ const r=await fetch('/api/'+route,data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{signal:AbortSignal.timeout(15000)})
  const out=await r.json().catch(()=>({error:'Réponse indisponible. Réessayez.'}))
  if(r.status===401){admin=false;orders=[];rawProducts=[];adminData={};if(mode==='Dashboard')signIn();throw Error('Veuillez vous reconnecter.')}
  if(!r.ok)throw Error(out.error||'Enregistrement impossible.')
@@ -87,7 +88,7 @@ function hero(change=0){
  box.hidden=!theme.showBanner||!list.length
  if(box.hidden)return
  slide=(slide+change+list.length)%list.length
- const s=list[slide],p=byId(s.product),src=s.image||p?.image
+ const s=list[slide],p=byId(s.product)||(!s.product&&products.find(item=>item.name===s.subtitle)),src=s.image||p?.image
  const action=p?'detail:'+p.id:'catalog'
  box.className='slide'+s.product+(s.layout==='Full background'?' cover':s.layout==='Side photo'?' side':'')
  box.style.background='linear-gradient(115deg,'+s.start+','+s.end+')'
@@ -119,7 +120,7 @@ function grid(){
  <button aria-label="Ajouter aux favoris · ${esc(p.name)}" class="save ${likes.includes(p.id)?'loved':''}" data-action="like:${p.id}">${icon('heart',18)}</button>
  <button class="add" ${p.stock===0?'disabled':''} aria-label="Ajouter au panier" data-action="add:${p.id}">${icon('plus',19)}</button>
  <button class="name" data-action="detail:${p.id}">${esc(p.name)}</button><span class="stock">${availability(p)}</span><div class="cardPrice">${price(p)}</div></article>`).join('')}</div>
- ${list.length?'':'<p>Aucun produit à afficher.</p><button class="primary" data-action="home">Tous les produits</button>'}`
+ ${list.length?'':`<p>${mode==='Deals'?'Aucune promotion en cours. Retrouvez tous nos produits dans la boutique.':'Aucun produit à afficher.'}</p><button class="primary" data-action="home">Tous les produits</button>`}`
  $('.sort select').value=sort
  document.querySelectorAll('article').forEach(a=>observer.observe(a))
 }
@@ -152,10 +153,15 @@ function checkout(){
  <label>Nom et prénom<input autocomplete="name" name="customer" maxlength="120" required></label>
  <label>Téléphone<input type="tel" autocomplete="tel" name="phone" placeholder="+216 XX XXX XXX" maxlength="30" required></label>
  <label>Gouvernorat<select required name="region" autocomplete="address-level1"><option value="">Choisir un gouvernorat</option>${regionsList}</select></label>
- <label>Ville<input name="city" autocomplete="address-level2" maxlength="120" required></label>
+ <label>Ville<select name="city" autocomplete="address-level2" required><option value="">Choisir le gouvernorat d’abord</option></select></label>
  <label>Adresse complète<input name="address" autocomplete="street-address" maxlength="450" required></label>
  <div>En validant, vous acceptez les <a href="#cgv" target="_blank" rel="noopener">conditions de vente</a>. <a href="#confidentialite" target="_blank" rel="noopener">Confidentialité</a></div>
  <span role="alert"></span><button class="primary">Confirmer la commande</button></form>`)
+ const checkoutForm=$('#checkout')
+ checkoutForm.elements.region.onchange=()=>{
+  const cities=localities[checkoutForm.elements.region.value]||[]
+  checkoutForm.elements.city.innerHTML='<option value="">Choisir une ville</option>'+cities.map(city=>'<option>'+esc(city)+'</option>').join('')
+ }
  $('#checkout').oninput=e=>{
   const input=e.target
   if(input.dataset.quantity&&input.validity.valid){
@@ -232,26 +238,35 @@ function info(key,id){
  }).catch(()=>{box.textContent='Commande introuvable. Vérifiez le lien ou contactez le service client.'})
 }
 const tabs={Overview:'Vue d’ensemble',Orders:'Commandes',Products:'Produits',Categories:'Catégories',Design:'Design',Settings:'Réglages'}
-let filters={search:'',status:'',from:'',to:'',sent:''}
+let filters={search:'',status:'',from:'',to:'',sent:'',archive:'active'}
 const statusOptions=status=>Object.entries(statuses).map(([k,s])=>`<option value="${k}" ${status===k?'selected':''}>${s}</option>`).join('')
 const amountField=(label,k,v)=>`<label>${label}<input type="number" name="${k}" value="${esc(v)}" min="0" step="0.001"></label>`
 function overview(){
- const done=orders.filter(o=>o.currency===currency&&o.status==='Delivered')
- const final=orders.filter(o=>o.currency===currency&&['Delivered','Returned','Cancelled'].includes(o.status))
+ const salesOrders=orders.filter(o=>!o.test)
+ const done=salesOrders.filter(o=>o.currency===currency&&o.status==='Delivered')
+ const final=salesOrders.filter(o=>o.currency===currency&&['Delivered','Returned','Cancelled'].includes(o.status))
  const known=final.filter(o=>margin(o)!==null)
  const visits=adminData.visits
- const cards=[['Visites',visits],['Commandes',orders.length],['Conversion',visits?(100*orders.filter(o=>o.requestId).length/visits).toFixed(1)+' %':'—'],['CA livré',money(done.reduce((s,o)=>s+o.total,0))],['Bénéfice renseigné',known.length?money(known.reduce((s,o)=>s+margin(o),0)):'—'],['Coûts à compléter',final.length-known.length]]
+ const cards=[['Visites',visits],['Commandes',salesOrders.length],['Conversion',visits?(100*salesOrders.filter(o=>o.requestId).length/visits).toFixed(1)+' %':'—'],['CA livré',money(done.reduce((s,o)=>s+o.total,0))],['Bénéfice renseigné',known.length?money(known.reduce((s,o)=>s+margin(o),0)):'—'],['Coûts à compléter',final.length-known.length]]
  return `<div class="stats">${cards.map(([k,v])=>`<div>${k}<b>${v}</b></div>`).join('')}</div><p>Conversion = commandes depuis la mise en place du suivi ÷ visites par session. Les montants portent sur les commandes en TND. Le bénéfice exclut les commandes sans coûts complets.</p><h3>Dernières commandes</h3>`
 }
 function filtered(){
  const f=filters
- return orders.filter(o=>(!f.status||o.status===f.status)&&(!f.from||day(o.date)>=f.from)&&(!f.to||day(o.date)<=f.to)&&(!f.sent||Boolean(o.sent)===(f.sent==='yes'))&&[number(o),o.customer,o.phone,o.city,o.region,...o.items.map(i=>i.name)].join(' ').toLowerCase().includes(f.search.trim().toLowerCase()))
+ return orders.filter(o=>(f.archive==='all'||Boolean(o.archived)===(f.archive==='archived'))&&(!f.status||o.status===f.status)&&(!f.from||day(o.date)>=f.from)&&(!f.to||day(o.date)<=f.to)&&(!f.sent||Boolean(o.sent)===(f.sent==='yes'))&&[number(o),o.customer,o.phone,o.city,o.region,...o.items.map(i=>i.name)].join(' ').toLowerCase().includes(f.search.trim().toLowerCase()))
 }
 function orderList(list){
- return list.map(o=>`<div class="line order"><div><b>${number(o)} · ${esc(o.customer)}</b><p>${new Date(o.date).toLocaleString('fr-FR',{timeZone:'Africa/Tunis'})} · ${esc(o.phone)} · ${esc(o.city)}</p>${o.items.map(i=>esc(i.name)+' × '+i.q).join(', ')}<p>${o.sent?'Transmise à Ecomness':'Non transmise'} · ${statuses[o.status]}</p></div><b>${o.currency===currency?money(o.total):Number(o.total).toFixed(2)+' USD'}</b><button class="outline" data-action="manage:${o.id}">Gérer</button></div>`).join('')||'<p>Aucune commande.</p>'
+ return list.map(o=>`<div class="line order"><div><b>${number(o)} · ${esc(o.customer)}</b><p>${new Date(o.date).toLocaleString('fr-FR',{timeZone:'Africa/Tunis'})} · ${esc(o.phone)} · ${esc(o.city)}</p>${o.items.map(i=>esc(i.name)+' × '+i.q).join(', ')}<p>${o.sent?'Transmise à Ecomness':'Non transmise'} · <span class="order-status" data-order-status="${o.status}">${statuses[o.status]}</span>${o.test?' · Test':''}</p></div><b>${o.currency===currency?money(o.total):Number(o.total).toFixed(2)+' USD'}</b><button class="outline" data-action="manage:${o.id}">Gérer</button><button class="outline" data-action="archive:${o.id}" aria-label="${o.archived?'Restaurer':'Retirer'} la commande">${o.archived?'Restaurer':icon('trash-2',18)}</button></div>`).join('')||'<p>Aucune commande.</p>'
+}
+async function archiveOrder(id){
+ const order=orders.find(o=>o.id===id)
+ if(!order)return
+ const cancel=!order.archived&&['Pending','Confirmed'].includes(order.status)
+ if(!confirm(order.archived?'Restaurer cette commande dans la liste ?':cancel?'Annuler cette commande et la retirer de la liste ?':'Retirer cette commande de la liste ?'))return
+ await api('status',{id,version:order.version||0,status:cancel?'Cancelled':order.status,archived:!order.archived})
+ await dashboard(tab)
 }
 function orderTools(){
- return `<div class="filters"><label>Rechercher<input type="search" name="search" placeholder="Nom, téléphone, référence…" value="${esc(filters.search)}"></label><label>Statut<select name="status"><option value="">Tous</option>${statusOptions(filters.status)}</select></label><label>Du<input type="date" name="from" value="${esc(filters.from)}"></label><label>Au<input type="date" name="to" value="${esc(filters.to)}"></label><label>Ecomness<select name="sent"><option value="">Toutes</option><option value="yes" ${filters.sent==='yes'?'selected':''}>Transmises</option><option value="no" ${filters.sent==='no'?'selected':''}>Non transmises</option></select></label><button class="outline" data-action="download:csv">CSV</button><button class="outline" data-action="download:xlsx">Excel</button></div><p>Les exports contiennent les coordonnées des clients. Conservez-les en lieu sûr.</p><div id="orderList">${orderList(filtered())}</div>`
+ return `<div class="filters"><label>Liste<select name="archive">${[['active','Actives'],['archived','Archivées'],['all','Toutes']].map(([value,label])=>`<option value="${value}" ${filters.archive===value?'selected':''}>${label}</option>`).join('')}</select></label><label>Rechercher<input type="search" name="search" placeholder="Nom, téléphone, référence…" value="${esc(filters.search)}"></label><label>Statut<select name="status"><option value="">Tous</option>${statusOptions(filters.status)}</select></label><label>Du<input type="date" name="from" value="${esc(filters.from)}"></label><label>Au<input type="date" name="to" value="${esc(filters.to)}"></label><label>Ecomness<select name="sent"><option value="">Toutes</option><option value="yes" ${filters.sent==='yes'?'selected':''}>Transmises</option><option value="no" ${filters.sent==='no'?'selected':''}>Non transmises</option></select></label><button class="outline" data-action="download:csv">CSV</button><button class="outline" data-action="download:xlsx">Excel</button></div><p>Les exports contiennent les coordonnées des clients. Conservez-les en lieu sûr.</p><div id="orderList">${orderList(filtered())}</div>`
 }
 async function download(format){
  const {exportOrders}=await import('./export.js')
@@ -265,7 +280,7 @@ function manage(id){
  <p>Port facturé · ${money(o.fee||0)}<br><b>Total · ${money(o.total)}</b></p>
  <div class="strip"><button id="manual">Copier pour Ecomness</button><button id="trackLink">Copier le suivi</button></div>
  <p id="copyResult">Transmission manuelle uniquement. Collez la fiche dans Ecomness.</p>
- <form id="manage"><label class="toggle"><input type="checkbox" name="sent" ${o.sent?'checked':''}>Transmise à Ecomness</label>
+ <form id="manage"><label class="toggle"><input name="test" type="checkbox" ${o.test?'checked':''}>Commande de test · exclure des statistiques</label><label class="toggle"><input type="checkbox" name="sent" ${o.sent?'checked':''}>Transmise à Ecomness</label>
  <label>Statut<select name="status">${statusOptions(o.status)}</select></label>
  <span>Une annulation ou un retour remet les quantités réservées en stock. Pour un retour, vérifiez d’abord la réception et l’état des produits.</span>
  ${field('Transporteur','carrier',o.carrier,'text',false)}${field('Référence de livraison','tracking',o.tracking,'text',false)}
@@ -281,7 +296,7 @@ function manage(id){
  $('#trackLink').onclick=()=>copy(location.origin+'/#suivi/'+id)
  const values=()=>{
   const d=Object.fromEntries(new FormData(form))
-  return {id,version:o.version||0,status:d.status,tracking:d.tracking,carrier:d.carrier,sent:!!d.sent,costs:Object.fromEntries(Object.keys(costs).map(k=>[k,d[k]===''?null:Number(d[k])]))}
+  return {id,version:o.version||0,status:d.status,tracking:d.tracking,carrier:d.carrier,sent:!!d.sent,test:!!d.test,costs:Object.fromEntries(Object.keys(costs).map(k=>[k,d[k]===''?null:Number(d[k])]))}
  }
  form.elements.status.onchange=()=>{
   if(form.elements.status.value==='Returned'&&o.status!=='Returned'&&form.elements.returns.value==='0')form.elements.returns.value=''
@@ -342,7 +357,7 @@ async function dashboard(t='Overview'){
  adminData=result;rawProducts=result.products;products=rawProducts.map(p=>retail(p));orders=result.orders;theme=frenchTheme(result.design||defaults);settings=result.settings;header()
  main.innerHTML=`<section class="admin"><div class="row"><h2>Tableau de bord</h2><button class="link" data-action="password">Mot de passe</button><button class="outline" data-action="signOut">Déconnexion</button></div>
  <div id="orderAlerts"></div><div class="tabs">${Object.entries(tabs).map(([n,label])=>`<button class="${t===n?'active':''}" data-action="dashboard:${n}">${label}</button>`).join('')}</div>
- ${t==='Overview'?overview()+orderList(orders.slice(0,5)):t==='Orders'?orderTools():t==='Settings'?settingsPanel():t==='Categories'?categoryPanel():t==='Design'?'<div id="studio"></div>':`<div class="row"><button class="outline" data-action="importer">${icon('upload',17)} Importer un CSV</button><button class="primary" data-action="edit">+ Ajouter un produit</button></div>
+ ${t==='Overview'?overview()+orderList(orders.filter(o=>!o.archived).slice(0,5)):t==='Orders'?orderTools():t==='Settings'?settingsPanel():t==='Categories'?categoryPanel():t==='Design'?'<div id="studio"></div>':`<div class="row"><button class="outline" data-action="importer">${icon('upload',17)} Importer un CSV</button><button class="primary" data-action="edit">+ Ajouter un produit</button></div>
  ${rawProducts.map(p=>`<div class="line">${photo(p)}<div><b>${esc(p.name)}</b><br>${esc(p.category)} · Stock : ${p.stock??'non renseigné'}${p.promo?'<br>Promotion du '+esc(p.promo.start)+' au '+esc(p.promo.end)+' · '+money(p.promo.price):''}</div>${money(p.price)}<button aria-label="Modifier" data-action="edit:${p.id}">${icon('pencil',18)}</button><button aria-label="Supprimer" data-action="removeProduct:${p.id}">${icon('trash-2',18)}</button></div>`).join('')}`}
  </section>`
  mountAlerts($('#orderAlerts'),api,()=>dashboard('Orders'))
@@ -444,6 +459,9 @@ api('store').then(data=>{
  parent.postMessage('designer-ready',location.origin)
  }
  route()
+}).catch(()=>{
+ main.innerHTML='<section class="info"><h1>Boutique momentanément indisponible</h1><p>Impossible de charger le catalogue.</p><button class="primary" id="retry-store">Réessayer</button></section>'
+ $('#retry-store').onclick=()=>location.reload()
 })
 async function signOut(){
  await api('logout',{})
@@ -488,7 +506,7 @@ document.addEventListener('visibilitychange',async()=>{
 })
 window.addEventListener('pageshow',e=>{if(e.persisted&&mode==='Dashboard')location.reload()})
 const actions={
- manage,download,rename,
+ manage,download,rename,archive:archiveOrder,
  catalog:()=>$('#catalog').scrollIntoView(),
  home,Shop:home,Categories:chooseCategory,Deals:()=>browse('Deals'),chooseCategory,
  close:()=>popup.close(),admin:()=>{popup.close();location.hash='dashboard'},

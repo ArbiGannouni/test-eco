@@ -198,3 +198,10 @@ dialog .line img{width:40px;height:40px}
 form .primary{font-size:15px}
 }
 #orderAlerts{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:16px 0}#orderAlerts span{font-size:13px}#orderAlerts [hidden]{display:none}
+.order-status{display:inline-block;padding:4px 9px;border-radius:20px;background:#ede9f5;color:#423356;font-weight:600;font-size:13px}
+.order-status[data-order-status="Pending"]{background:#fff0c4;color:#6b4700}
+.order-status[data-order-status="Confirmed"]{background:#e8e1ff;color:#482397}
+.order-status[data-order-status="Shipped"]{background:#dceeff;color:#164f81}
+.order-status[data-order-status="Delivered"]{background:#d9f5e5;color:#165936}
+.order-status[data-order-status="Cancelled"]{background:#ffe2e2;color:#852725}
+.order-status[data-order-status="Returned"]{background:#ffe8d5;color:#783a10}

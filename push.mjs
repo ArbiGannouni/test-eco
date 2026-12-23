@@ -30,7 +30,11 @@ export async function notifyOrder(order){
     vapidDetails:{subject:'https://velnori.vercel.app',...keys},TTL:86400,urgency:'high',timeout:3500
    })
   }catch(error){
-   if([404,410].includes(error.statusCode))await pool.query('DELETE FROM nuvora_push WHERE endpoint=$1',[endpoint])
+   if([404,410].includes(error.statusCode)){
+    await pool.query('DELETE FROM nuvora_push WHERE endpoint=$1',[endpoint])
+   }else{
+    console.error('Order notification rejected',error.statusCode||'transport error')
+   }
   }
  }))
 }

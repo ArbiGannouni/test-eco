@@ -1,3 +1,4 @@
+import {localities} from './public/localities.js'
 import {randomUUID,createHash} from 'node:crypto'
 import {validAmount,orderTotal} from './public/money.js'
 import {retail,regions,statuses,costs,number,pages,day} from './public/commerce.js'
@@ -22,7 +23,7 @@ export function validateProducts(list){
  return list
 }
 export function config(value={}){
- return {whatsapp:process.env.SUPPORT_WHATSAPP||'',fee:8,deliveryCost:null,...value}
+ return {whatsapp:process.env.SUPPORT_WHATSAPP||'',fee:0,deliveryCost:null,...value}
 }
 export function validateSettings(body){
  const settings={}
@@ -41,6 +42,7 @@ export function validateSettings(body){
 export function createOrder(products,settings,body){
  const {customer,phone,region,city,address,cart}=body
  check(text(customer)&&text(phone,30)&&text(city)&&text(address,450)&&regions.includes(region),'Complétez vos coordonnées de livraison.')
+ check(localities[region]?.includes(city),'Choisissez une ville du gouvernorat sélectionné.')
  const tel=phone.replace(/[\s.-]/g,'').replace(/^(\+|00)216/,'')
  check(/^\d{8}$/.test(tel),'Saisissez un numéro tunisien de 8 chiffres.')
  check(cart&&typeof cart==='object'&&!Array.isArray(cart)&&Object.keys(cart).length<=100)
@@ -88,6 +90,8 @@ export function editOrder(products,o,body){
    o.costs[k]=v
   }
  }
+ if(typeof body.test==='boolean')o.test=body.test
+ if(typeof body.archived==='boolean')o.archived=body.archived
  if(body.sent!==undefined)o.sent=body.sent===true
  if(body.carrier!==undefined){
   check(typeof body.carrier==='string'&&body.carrier.length<=100&&typeof body.tracking==='string'&&body.tracking.length<=120)
