@@ -80,3 +80,22 @@ test('aperçu de restauration, conservation des commandes et verrou de prix',()=
  assert.throws(()=>prepareRestore({...data,orders:[{...o,version:1}]},snapshot))
  assert.throws(()=>prepareRestore({...data,products:[{...product,price:21}]},snapshot))
 })
+
+test('validation HTTPS des liens de la boutique et des métadonnées',async()=>{
+ const {validImage,socialLink}=await import('./public/design.js')
+ assert.ok(validImage('https://static.example.org/photo.webp'))
+ assert.ok(validImage('/images/91.webp'))
+ assert.ok(!validImage('https://'))
+ assert.ok(!validImage('https://user@example.org/photo.webp'))
+ assert.equal(socialLink('facebook','https://www.facebook.com/velnori'),'https://www.facebook.com/velnori')
+ assert.equal(socialLink('instagram','https://www.instagram.com/velnori/'),'https://www.instagram.com/velnori/')
+ assert.equal(socialLink('tiktok','https://www.tiktok.com/@velnori'),'https://www.tiktok.com/@velnori')
+ assert.equal(socialLink('facebook','http://www.facebook.com/velnori'),'')
+ assert.equal(socialLink('facebook','https://example.org/velnori'),'')
+ assert.equal(socialLink('facebook','https://www.facebook.com/l.php'),'')
+ const response={writeHead(){},end(html){this.html=html}}
+ productPage(response,{...product,id:'Mon produit',image:'http://example.org/photo.webp'})
+ assert.ok(response.html.includes('https://velnori.me/produit/Mon%20produit'))
+ assert.ok(response.html.includes('https://velnori.me/placeholder.svg'))
+ assert.ok(!response.html.includes('http://example.org/photo.webp'))
+})

@@ -11,7 +11,7 @@ import {variantName,availableStock,estimate,sources,matchesProduct,availability,
 import {mountAlerts} from './alerts.js'
 let settings={},adminData={},rawProducts=[]
 const frenchTheme=t=>({bannerInterval:defaults.bannerInterval,...t,title:t.title==='Shop everyday essentials'?'Les essentiels du quotidien':t.title,heading:t.heading==='Trending now'?'Tendances du moment':t.heading})
-import {defaults,fonts,validImage} from './design.js'
+import {defaults,fonts,validImage,socialLink} from './design.js'
 let theme=defaults
 const $=s=>document.querySelector(s), main=$('#main'),popup=$('#popup')
 const icon=(n,size=21)=>`<svg width="${size}" height="${size}" aria-hidden="true"><use href="/icons.svg#${n}"/></svg>`
@@ -50,12 +50,13 @@ function selection(key){
 }
 const items=(basket=cart)=>Object.entries(basket).flatMap(([id,q])=>{
  const p=selection(id)
- return p?[{...p,q}]:[]
+ return p&&Number.isInteger(q)&&q>0&&q<=99?[{...p,q}]:[]
 })
 const total=basket=>orderTotal(items(basket))
 const price=p=>`<b>${money(p.price)}</b> ${p.onSale&&p.old>p.price?`<s>${money(p.old)}</s>`:''}`
 const photo=(p,full=false)=>{
- const src=full?p.image:p.image.replace(/^\/images\/(?=\d+\.webp$)/,'/thumbs/')
+ const image=p.image&&validImage(p.image)?p.image:'/placeholder.svg'
+ const src=full?image:image.replace(/^\/images\/(?=\d+\.webp$)/,'/thumbs/')
  return `<img decoding="async" ${full?'fetchpriority="high"':'loading="lazy"'} src="${esc(src)}" alt="${esc(p.name)}">`
 }
 function toast(msg){clearTimeout(timer);$('#toast').textContent=msg;timer=setTimeout(()=>$('#toast').textContent='',3000)}
@@ -88,7 +89,7 @@ function header(){
  document.body.classList.toggle('still',storefront&&!theme.motion)
  document.title=theme.name+' — '+(storefront?theme.title:'Administration')
  $('#copyright').textContent=theme.footer
- $('link[rel=icon]').href=theme.icon||'/velnori-mark.svg'
+ $('link[rel=icon]').href=theme.icon&&validImage(theme.icon)?theme.icon:'/velnori-mark.svg'
  for(const [key,value] of Object.entries({accent:theme.accent,ink:theme.ink,paper:theme.background,surface:theme.surface,cta:theme.button,ctaText:theme.buttonText,round:theme.radius+'px',columns:theme.columns,type:fonts[theme.font]}))document.body.style.setProperty('--'+key,value)
  $('#announcement')?.remove()
  if(storefront){
@@ -193,9 +194,9 @@ function hero(change=0){
  box.innerHTML=`${s.rings?'<div class="rings"></div>':''}<div class="copy">
  ${s.badge?`<small>${icon('zap',15)} ${esc(s.badge)}</small>`:''}
  <h1>${esc(s.first)}${s.second?'<br><em>'+esc(s.second)+'</em>':''}</h1><p>${esc(s.subtitle||p?.name)}</p>
- ${s.button?`<button class="primary" data-action="${action}">${esc(s.button)} ${icon('arrow-right',19)}</button>`:''}</div>
- ${src?`<button class="visual" aria-label="Découvrir la sélection" data-action="${action}">${photo({image:src,name:s.first},true)}</button>`:''}
- ${s.price&&p?`<button class="tag" data-action="${action}">${price(p)}</button>`:''}
+ ${s.button?`<button class="primary" data-action="${esc(action)}">${esc(s.button)} ${icon('arrow-right',19)}</button>`:''}</div>
+ ${src?`<button class="visual" aria-label="Découvrir la sélection" data-action="${esc(action)}">${photo({image:src,name:s.first},true)}</button>`:''}
+ ${s.price&&p?`<button class="tag" data-action="${esc(action)}">${price(p)}</button>`:''}
  ${list.length>1?`<div class="dots">${list.map((_,i)=>`<button aria-label="Bannière ${i+1}" class="${slide===i?'on':''}" data-action="hero:${i-slide}"></button>`).join('')}</div>
  <div class="arrows">${theme.bannerInterval?'<button data-rotation data-action="rotation"></button>':''}<button aria-label="Bannière précédente"  data-action="hero:-1">${icon('arrow-left',19)}</button><button aria-label="Bannière suivante" data-action="hero:1">${icon('arrow-right',19)}</button></div>`:''}`
  rotationControl()
@@ -221,10 +222,10 @@ function grid(){
  $('#catalog').innerHTML=`<div class="row"><h2>${query?'Résultats de recherche':esc(category)|| (mode==='Shop'?esc(theme.heading):labels[mode])}</h2>
  ${mode!=='Shop'||query?'<button class="link" data-action="home">Tout afficher</button>':''}
  <label class="sort">${icon('sliders-horizontal',16)}<select aria-label="Trier les produits" data-sort><option value="">Sélection</option><option value="low">Prix croissant</option><option value="high">Prix décroissant</option></select>${icon('chevron-down',15)}</label></div>
- <div class="grid">${list.map(p=>`<article><button class="picture" data-action="detail:${p.id}">${photo(p)}${theme.showDiscounts&&p.onSale&&p.old>p.price?`<span class="badge">-${Math.round((1-p.price/p.old)*100)}%</span>`:''}</button>
- <button aria-pressed="${likes.includes(p.id)}" aria-label="${likes.includes(p.id)?'Retirer des':'Ajouter aux'} favoris · ${esc(p.name)}"  class="save ${likes.includes(p.id)?'loved':''}" data-action="like:${p.id}">${icon('heart',18)}</button>
- <button class="add" ${p.stock===0?'disabled':''} aria-label="Ajouter au panier" data-action="add:${p.id}">${icon('plus',19)}</button>
- <button class="name" data-action="detail:${p.id}">${esc(p.name)}</button><span class="stock">${availability(p)}</span><div class="cardPrice">${price(p)}</div></article>`).join('')}</div>
+ <div class="grid">${list.map(p=>`<article><button class="picture" data-action="detail:${esc(p.id)}">${photo(p)}${theme.showDiscounts&&p.onSale&&p.old>p.price?`<span class="badge">-${Math.round((1-p.price/p.old)*100)}%</span>`:''}</button>
+ <button aria-pressed="${likes.includes(p.id)}" aria-label="${likes.includes(p.id)?'Retirer des':'Ajouter aux'} favoris · ${esc(p.name)}"  class="save ${likes.includes(p.id)?'loved':''}" data-action="like:${esc(p.id)}">${icon('heart',18)}</button>
+ <button class="add" ${p.stock===0?'disabled':''} aria-label="Ajouter au panier" data-action="add:${esc(p.id)}">${icon('plus',19)}</button>
+ <button class="name" data-action="detail:${esc(p.id)}">${esc(p.name)}</button><span class="stock">${availability(p)}</span><div class="cardPrice">${price(p)}</div></article>`).join('')}</div>
  ${list.length?'':`<p>${mode==='Deals'?'Aucune promotion en cours. Retrouvez tous nos produits dans la boutique.':'Aucun produit à afficher.'}</p><button class="primary" data-action="home">Tous les produits</button>`}`
  $('.sort select').value=sort
  document.querySelectorAll('article').forEach(a=>observer.observe(a))
@@ -257,7 +258,7 @@ function detail(id){
  <label>Quantité<input id="units" type="number" min="1" step="1" required value="1"></label>
  <button id="buyNow" class="primary">Commander maintenant</button>
  <button class="outline" id="toCart">${icon('shopping-bag',19)} Ajouter au panier</button></div>
- ${related.length?'<h3>Produits similaires</h3><div class="similar">'+related.map(x=>`<button data-action="detail:${x.id}">${photo(x)}${esc(x.name)}<b>${money(x.price)}</b></button>`).join('')+'</div>':''}`)
+ ${related.length?'<h3>Produits similaires</h3><div class="similar">'+related.map(x=>`<button data-action="detail:${esc(x.id)}">${photo(x)}${esc(x.name)}<b>${money(x.price)}</b></button>`).join('')+'</div>':''}`)
  const option=$('#option'),units=$('#units')
  const chosen=()=>option?selection(id+'~'+option.value):p
  function refreshUnits(){
@@ -324,13 +325,14 @@ function add(id,n=1){
  if(n>0)measure('cart')
  cart[id]=Math.min(99,(cart[id]||0)+n);if(!cart[id])delete cart[id];set('bag',cart);counts();if(!popup.open)toast('Ajouté au panier');return true}
 function bag(){
- const missing=Object.keys(cart).filter(key=>!selection(key))
+ const validKeys=new Set(items().map(item=>item.id))
+ const missing=Object.keys(cart).filter(key=>!validKeys.has(key))
  if(missing.length){
   for(const key of missing)delete cart[key]
   set('bag',cart);counts()
   toast('Un article indisponible a été retiré du panier.')
  }
- modal('Panier',items().length?`${items().map(p=>`<div class="line">${photo(p)}<div>${esc(p.name)}<br><b>${money(p.price)}</b><br>${availability(p)}</div><div class="qty"><button aria-label="Retirer" data-action="decrease:${p.id}">${icon(p.q===1?'trash-2':'minus',15)}</button>${p.q}<button aria-label="Ajouter" ${p.q>=(p.stock??99)?'disabled':''} data-action="increase:${p.id}">${icon('plus',15)}</button></div></div>`).join('')}
+ modal('Panier',items().length?`${items().map(p=>`<div class="line">${photo(p)}<div>${esc(p.name)}<br><b>${money(p.price)}</b><br>${availability(p)}</div><div class="qty"><button aria-label="Retirer" data-action="decrease:${esc(p.id)}">${icon(p.q===1?'trash-2':'minus',15)}</button>${p.q}<button aria-label="Ajouter" ${p.q>=(p.stock??99)?'disabled':''} data-action="increase:${esc(p.id)}">${icon('plus',15)}</button></div></div>`).join('')}
  ${summary()}${items().some(p=>p.stock!=null&&p.q>p.stock)?'<p role="alert">Réduisez la quantité ou retirez le produit indisponible.</p>':''}<button class="primary" ${demo||items().some(p=>p.stock!=null&&p.q>p.stock)?'disabled':''} data-action="checkout">${demo?'Commandes indisponibles':'Commander'} ${icon('arrow-right',18)}</button>`:'<p>Votre panier est vide.</p><button class="primary" data-action="home">Continuer mes achats</button>')
 }
 const field=(label,key,value='',type='text',required=true)=>`<label>${label}<input name="${key}" type="${type}" value="${esc(value)}" ${required?'required':''} ${type==='number'?'step=".001" min="0.001"':''}></label>`
@@ -343,7 +345,7 @@ function checkout(basket=cart){
  if(!items(basket).length||demo)return toast('Les commandes sont momentanément indisponibles.')
  const regionsList=regions.map(r=>`<option>${r}</option>`).join('')
  modal('Votre commande',`<form id="checkout">
- <div>${items(basket).map(p=>`<div class="line">${photo(p)}<div>${esc(p.name)}<br><b>${money(p.price)}</b></div><label>Quantité<input aria-label="Quantité de ${esc(p.name)}" type="number" data-quantity="${p.id}" required min="1" max="${Math.min(99,p.stock??99)}" value="${p.q}"></label></div>`).join('')}</div>
+ <div>${items(basket).map(p=>`<div class="line">${photo(p)}<div>${esc(p.name)}<br><b>${money(p.price)}</b></div><label>Quantité<input aria-label="Quantité de ${esc(p.name)}" type="number" data-quantity="${esc(p.id)}" required min="1" max="${Math.min(99,p.stock??99)}" value="${p.q}"></label></div>`).join('')}</div>
  <div id="summary">${summary(basket)}</div>
  <strong>Paiement à la livraison</strong><div>${delivery()}</div>
  <label>Nom et prénom<input autocomplete="name" name="customer" maxlength="120" required></label>
@@ -408,7 +410,7 @@ function whatsapp(){
  return settings.whatsapp?`<a class="support" href="https://wa.me/${esc(settings.whatsapp)}?text=Bonjour%20Velnori" target="_blank" rel="noopener noreferrer">WhatsApp</a>`:''
 }
 function footer(){
- $('#links').innerHTML=`<a href="#suivi">Suivi de commande</a>${Object.entries(pages).map(([id,title])=>`<a href="#${id}">${title}</a>`).join('')}${['Facebook','Instagram','TikTok'].map(label=>{const url=settings[label.toLowerCase()];return url?`<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${label}</a>`:''}).join('')}${whatsapp()}`
+ $('#links').innerHTML=`<a href="#suivi">Suivi de commande</a>${Object.entries(pages).map(([id,title])=>`<a href="#${id}">${title}</a>`).join('')}${['Facebook','Instagram','TikTok'].map(label=>{const url=socialLink(label.toLowerCase(),settings[label.toLowerCase()]);return url?`<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${label}</a>`:''}).join('')}${whatsapp()}`
 }
 function info(key,id){
  popup.close();mode='Info';query='';header();scrollTo(0,0)
@@ -465,7 +467,7 @@ function filtered(){
  return orders.filter(o=>(f.kind==='all'||!!o.test===(f.kind==='test'))&&(f.archive==='all'||Boolean(o.archived)===(f.archive==='archived'))&&(!f.status||o.status===f.status)&&(!f.from||day(o.date)>=f.from)&&(!f.to||day(o.date)<=f.to)&&(!f.sent||Boolean(o.sent)===(f.sent==='yes'))&&[number(o),o.customer,o.phone,o.city,o.region,...o.items.map(i=>i.name)].join(' ').toLowerCase().includes(f.search.trim().toLowerCase()))
 }
 function orderList(list){
- return list.map(o=>`<div class="line order"><div><b>${number(o)} · ${esc(o.customer)}</b><p>${new Date(o.date).toLocaleString('fr-FR',{timeZone:'Africa/Tunis'})} · ${esc(o.phone)} · ${esc(o.city)}</p>${o.items.map(i=>esc(i.name)+' × '+i.q).join(', ')}<p>${o.sent?'Transmise à Ecomness':'Non transmise'} · <span class="order-status" data-order-status="${o.status}">${statuses[o.status]}</span>${o.test?' · Test':''}</p></div><b>${o.currency===currency?money(o.total):Number(o.total).toFixed(2)+' USD'}</b><button class="outline" data-action="manage:${o.id}">Gérer</button><button class="outline" data-action="archive:${o.id}" aria-label="${o.archived?'Restaurer':'Retirer'} la commande">${o.archived?'Restaurer':icon('trash-2',18)}</button></div>`).join('')||'<p>Aucune commande.</p>'
+ return list.map(o=>`<div class="line order"><div><b>${esc(number(o))} · ${esc(o.customer)}</b><p>${new Date(o.date).toLocaleString('fr-FR',{timeZone:'Africa/Tunis'})} · ${esc(o.phone)} · ${esc(o.city)}</p>${o.items.map(i=>esc(i.name)+' × '+Number(i.q)).join(', ')}<p>${o.sent?'Transmise à Ecomness':'Non transmise'} · <span class="order-status" data-order-status="${esc(o.status)}">${statuses[o.status]}</span>${o.test?' · Test':''}</p></div><b>${o.currency===currency?money(o.total):Number(o.total).toFixed(2)+' USD'}</b><button class="outline" data-action="manage:${esc(o.id)}">Gérer</button><button class="outline" data-action="archive:${esc(o.id)}" aria-label="${o.archived?'Restaurer':'Retirer'} la commande">${o.archived?'Restaurer':icon('trash-2',18)}</button></div>`).join('')||'<p>Aucune commande.</p>'
 }
 async function archiveOrder(id){
  const order=orders.find(o=>o.id===id)
@@ -491,7 +493,7 @@ async function copyText(text){await navigator.clipboard.writeText(text);toast('C
 function manage(id){
  const o=orders.find(x=>x.id===id)
  modal(number(o),`<p>${esc(o.customer)} · ${esc(o.phone)}<br>${esc([o.address,o.city,o.region].filter(Boolean).join(', '))}</p>
- ${o.items.map(i=>`<p>${i.q} × ${esc(i.name)} · ${money(i.price*i.q)}</p>`).join('')}
+ ${o.items.map(i=>`<p>${Number(i.q)} × ${esc(i.name)} · ${money(i.price*i.q)}</p>`).join('')}
  <p>Port facturé · ${money(o.fee||0)}<br><b>Total · ${money(o.total)}</b></p>
  <div class="strip"><button id="manual">Copier pour Ecomness</button><button id="trackLink">Copier le suivi</button></div>
  <p id="copyResult">Transmission manuelle uniquement. Collez la fiche dans Ecomness.</p>
@@ -662,12 +664,12 @@ function catalogTools(){
   rows=rawProducts.filter(p=>(!cat||cat===p.category)&&matchesProduct({...p,keywords:[p.keywords,p.supplier,...(p.variants||[]).map(v=>v.sku)].join(' ')},$('#productQuery').value)&&(state==='all'||(state==='low'?low(p):!!p.archived===(state==='archived'))))
   $('#catalogRows').innerHTML=rows.map(p=>{
    const value=estimate(retail(p).price,{supplier:p.cost,shipping:adminData.deliveryCost,packing:settings.packingCost,confirmation:settings.confirmationCost})
-   return `<div class="line"><input type="checkbox" value="${p.id}" aria-label="Sélectionner ${esc(p.name)}">${photo(p)}<div><b>${esc(p.name)}</b> ${p.archived?'· Archivé':''}
+   return `<div class="line"><input type="checkbox" value="${esc(p.id)}" aria-label="Sélectionner ${esc(p.name)}">${photo(p)}<div><b>${esc(p.name)}</b> ${p.archived?'· Archivé':''}
    <br>${esc(p.sku)} · ${esc(p.category)} · Stock ${availableStock(p)??'inconnu'} ${low(p)?'<strong class="low">Stock faible</strong>':''}
    <br>Coût ${p.cost==null?'—':money(p.cost)} · Marge estimée ${value==null?'à compléter':money(value)}
    <br>${esc(p.supplier)} ${p.stockChecked?'· Vérifié le '+esc(p.stockChecked):''}
    ${p.promo?'<br>Promotion du '+esc(p.promo.start)+' au '+esc(p.promo.end)+' · '+money(p.promo.price):''}</div>${money(p.price)}
-   <button aria-label="Modifier" data-action="edit:${p.id}">${icon('pencil',18)}</button></div>`
+   <button aria-label="Modifier" data-action="edit:${esc(p.id)}">${icon('pencil',18)}</button></div>`
   }).join('')||'<p>Aucun produit.</p>'
  }
  box.querySelector('.filterBar').oninput=render

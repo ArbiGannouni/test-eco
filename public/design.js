@@ -13,8 +13,29 @@ export const defaults={
  {...blankSlide,product:'10',first:'In full',second:'bloom.',badge:'OFFRE DU JOUR',layout:'Product',start:'#fff1f7',end:'#efaeca'}
  ]
 }
+function parsedUrl(value){
+ try{return new URL(value)}catch{return null}
+}
 export function validImage(s){
- return typeof s==='string'&&s.length<2049&&(!s||/^https:\/\/[^\s"<>]+$/i.test(s)||/^\/api\/img-[a-f0-9-]{36}$/.test(s)||/^\/images\/[\w-]+\.webp$/.test(s))
+ if(typeof s!=='string'||s.length>2048)return false
+ if(!s||/^\/api\/img-[a-f0-9-]{36}$/.test(s)||/^\/images\/[\w-]+\.webp$/.test(s))return true
+ if(!/^https:\/\/[^\s"<>\\]+$/i.test(s))return false
+ const url=parsedUrl(s)
+ return Boolean(url&&url.protocol==='https:'&&url.hostname&&!url.username&&!url.password)
+}
+export function socialLink(network,value){
+ if(typeof value!=='string'||!value)return ''
+ const url=parsedUrl(value)
+ if(!url||url.protocol!=='https:'||url.port||url.username||url.password)return ''
+ if(network==='tiktok'){
+  return /^https:\/\/(www\.)?tiktok\.com\/@[a-z0-9._]{1,40}\/?$/i.test(value)?url.href:''
+ }
+ if(network!=='facebook'&&network!=='instagram')return ''
+ if(![network+'.com','www.'+network+'.com'].includes(url.hostname))return ''
+ let path
+ try{path=decodeURIComponent(url.pathname).toLowerCase().replace(/\/+$/,'')}catch{return ''}
+ if(['/l.php','/flx/warn','/linkshim','/away.php'].includes(path))return ''
+ return url.href
 }
 export function validDesign(d){
  function check(v,model){

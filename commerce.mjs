@@ -2,7 +2,7 @@ import {localities} from './public/localities.js'
 import {randomUUID,createHash} from 'node:crypto'
 import {validAmount,orderTotal} from './public/money.js'
 import {variantName,sources,retail,regions,statuses,costs,number,pages,day} from './public/commerce.js'
-import {validImage} from './public/design.js'
+import {validImage,socialLink} from './public/design.js'
 
 export const revision=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex')
 export const uuid=id=>typeof id==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)
@@ -57,11 +57,11 @@ export function validateSettings(body){
   check(typeof value==='string'&&value.length<=5000)
   settings[k]=value.trim()
  }
- check(!settings.tiktok||/^https:\/\/(www\.)?tiktok\.com\/@[a-z0-9._]{1,40}\/?$/i.test(settings.tiktok),'Lien TikTok attendu https://www.tiktok.com/@votrecompte')
- for(const network of ['facebook','instagram']){
+ for(const network of ['facebook','instagram','tiktok']){
   if(!settings[network])continue
-  const url=new URL(settings[network])
-  check(url.protocol==='https:'&&[network+'.com','www.'+network+'.com'].includes(url.hostname)&&!url.username&&!url.password,'Lien social invalide.')
+  const url=socialLink(network,settings[network])
+  check(url,network==='tiktok'?'Lien TikTok attendu https://www.tiktok.com/@votrecompte':'Lien social invalide.')
+  settings[network]=url
  }
  for(const key of ['packingCost','confirmationCost','returnCost']){
   check(body[key]==null||validAmount(body[key]))

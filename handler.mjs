@@ -31,7 +31,11 @@ export default async function handler(req,res){
  return send({demo,design:theme,settings:visible,admin,products:products.filter(p=>!p.archived).map(p=>retail(p,today))})
  }
  if(req.method!=='POST'||req.headers['content-type']!=='application/json'||(req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin'))return send({},403)
- if(req.headers.origin&&new URL(req.headers.origin).host!==req.headers.host)return send({},403)
+ if(req.headers.origin){
+  const origin=URL.parse(req.headers.origin)
+  const protocol=process.env.VERCEL||req.socket?.encrypted?'https:':'http:'
+  if(!origin||origin.origin!==req.headers.origin||origin.origin!==protocol+'//'+req.headers.host)return send({},403)
+ }
  const quota={'/api/order':12,'/api/track':60,'/api/visit':100,'/api/login':15}[url]
  if(quota){
   const client=process.env.VERCEL?req.headers['x-vercel-forwarded-for']||req.headers['x-forwarded-for']:req.socket?.remoteAddress
@@ -47,7 +51,8 @@ export default async function handler(req,res){
   for await(const part of req){raw+=part;if(raw.length>limit)return send({},413)}
   body=JSON.parse(raw)
  }
- if(!body||Buffer.byteLength(JSON.stringify(body))>limit)return send({},413)
+ if(!body||typeof body!=='object'||Array.isArray(body))return send({},400)
+ if(Buffer.byteLength(JSON.stringify(body))>limit)return send({},413)
  if(url==='/api/login'){
  const result=await login(req,res,body)
  return send(result,result.status||200)

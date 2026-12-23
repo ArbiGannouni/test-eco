@@ -14,19 +14,21 @@ const template=`<!doctype html>
 <dialog id="popup"></dialog><div role="status" id="toast"></div>
 <script type="module" src="/app.js"></script></body></html>
 `
+import {validImage} from './public/design.js'
+
 const escape=value=>String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 export function productPage(res,product){
  const origin='https://velnori.me'
  res.writeHead(product?200:404,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'})
  if(!product)return res.end('<html lang="fr"><meta charset="utf-8"><title>Produit indisponible</title><p>Ce produit est indisponible.</p><a href="/">Retour à la boutique</a></html>')
- const url=origin+'/produit/'+product.id
+ const url=origin+'/produit/'+encodeURIComponent(product.id)
  const title=escape(product.name+' · Velnori')
  const desc=escape((product.description||product.name).slice(0,190))
- const src=new URL(product.image,origin).href
+ const src=new URL(product.image&&validImage(product.image)?product.image:'/placeholder.svg',origin).href
  const image=escape(src)
  const structured={
   '@context':'https://schema.org','@type':'Product',name:product.name,url,
-  image:[src,...(product.gallery||[]).map(path=>new URL(path,origin).href)],
+  image:[src,...(product.gallery||[]).filter(path=>path&&validImage(path)).map(path=>new URL(path,origin).href)],
   description:product.description||product.name,sku:product.sku||undefined,
   offers:{'@type':'Offer',url,price:product.price.toFixed(3),priceCurrency:'TND',
    availability:product.stock==null?undefined:'https://schema.org/'+(product.stock?'InStock':'OutOfStock')}
@@ -39,7 +41,7 @@ export function productPage(res,product){
 }
 
 export function sitemap(res,products){
- const paths=['/',...products.filter(p=>!p.archived).map(p=>'/produit/'+p.id)]
+ const paths=['/',...products.filter(p=>!p.archived).map(p=>'/produit/'+encodeURIComponent(p.id))]
  res.writeHead(200,{'Content-Type':'application/xml; charset=utf-8','Cache-Control':'public, max-age=300'})
  res.end('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+
  paths.map(path=>'<url><loc>https://velnori.me'+escape(path)+'</loc></url>').join('')+'</urlset>')
