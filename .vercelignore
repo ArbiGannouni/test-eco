@@ -11,3 +11,5 @@
 !vercel.json
 !commerce.mjs
 !push.mjs
+
+!product-page.mjs
