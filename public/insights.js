@@ -79,6 +79,20 @@ export function report(data,from='',to=''){
  return {cards,channels,products:[...products.values()].sort((a,b)=>b.value-a.value),orders,
   funnel:[['Visites',visits],['Fiches vues',counts.product],['Panier ou achat direct',counts.cart],['Commandes',orders.length],['Livrées',delivered.length]]}
 }
+export function statisticsPeriod(data,showHistory=false){
+ const reset=data.statisticsReset
+ if(!reset||showHistory)return data
+ const since=new Date(reset.at)
+ const firstDay=day(since)
+ const metrics={}
+ for(const [key,total] of Object.entries(data.metrics||{})){
+  if(key.slice(0,10)<firstDay)continue
+  const count=Math.max(0,total-(reset.metrics[key]||0))
+  if(count)metrics[key]=count
+ }
+ return {...data,metrics,visits:Math.max(0,data.visits-reset.visits),
+  orders:data.orders.filter(order=>Date.parse(order.date)>since.getTime())}
+}
 export function insights(data,esc,from,to){
  const {cards,channels,products,funnel}=report(data,from,to)
  const {dates,months,places}=traffic(data,from,to)

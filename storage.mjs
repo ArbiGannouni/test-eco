@@ -115,6 +115,22 @@ export async function resetVisits({confirm}){
   ON CONFLICT(key) DO UPDATE SET value=excluded.value RETURNING value`,[at])
  return result.rows[0].value
 }
+export async function resetStatistics({confirm}){
+ check(confirm===true,'Confirmation requise.')
+ const at=new Date().toISOString()
+ if(!pool){
+  const statisticsReset={at,visits:local.visits||0,metrics:local.metrics||{}}
+  save({...local,statisticsReset})
+  return statisticsReset
+ }
+ await database()
+ const result=await pool.query(`INSERT INTO nuvora_data VALUES('statisticsReset',jsonb_build_object(
+  'at',statement_timestamp(),
+  'visits',coalesce((SELECT value FROM nuvora_data WHERE key='visits'),'0'::jsonb),
+  'metrics',coalesce((SELECT value FROM nuvora_data WHERE key='metrics'),'{}'::jsonb)))
+  ON CONFLICT(key) DO UPDATE SET value=excluded.value RETURNING value`)
+ return result.rows[0].value
+}
 export async function lookup(id,manual=false){
  check(uuid(id),'Lien de suivi invalide.')
  await database()

@@ -452,15 +452,26 @@ const tabs={Overview:'Vue d’ensemble',Orders:'Commandes',Products:'Produits',C
 let filters={kind:'real',search:'',status:'',from:'',to:'',sent:'',archive:'active'}
 const statusOptions=status=>Object.entries(statuses).map(([k,s])=>`<option value="${k}" ${status===k?'selected':''}>${s}</option>`).join('')
 const amountField=(label,k,v)=>`<label>${label}<input type="number" name="${k}" value="${esc(v)}" min="0" step="0.001"></label>`
-import {visitPanel,insights} from './insights.js'
+import {visitPanel,insights,statisticsPeriod} from './insights.js'
+function statisticsScope(showHistory=false){
+ const reset=adminData.statisticsReset
+ if(!reset||showHistory)return 'Historique complet'
+ const date=new Date(reset.at).toLocaleString('fr-TN',{timeZone:'Africa/Tunis'})
+ return 'Statistiques depuis le '+date+' · heure de Tunis'
+}
 function overview(){
  return `<section id="visitPanel">${visitPanel(adminData)}</section><h3>Statistiques par période</h3>
  <div class="filterBar" id="period">
   <label>Du<input id="from" type="date"></label>
   <label>Au<input id="to" type="date"></label>
-  <button type="button" class="outline" id="resetPeriod">Réinitialiser la période</button>
+  <button type="button" class="outline" id="resetPeriod">Effacer les dates</button>
  </div>
- <div id="insights">${insights(adminData,esc)}</div>
+ <div class="counterActions">
+  <button type="button" class="outline" id="resetStatistics">Remettre les statistiques à zéro</button>
+  <button type="button" class="link" id="statisticsHistory" ${adminData.statisticsReset?'':'hidden'}>Voir l’historique</button>
+ </div>
+ <p id="statisticsScope" role="status">${statisticsScope()}</p>
+ <div id="insights">${insights(statisticsPeriod(adminData),esc)}</div>
  <p>${orders.filter(o=>o.test).length} commande(s) de test exclue(s).</p>
  <p>${rawProducts.filter(low).length} article(s) en stock faible.</p>
  <p>${rawProducts.filter(p=>p.stock==null).length} stocks et ${rawProducts.filter(p=>p.cost==null).length} coûts fournisseur à compléter. <button class="link" data-action="dashboard:Products">Gérer le catalogue</button></p>
@@ -621,8 +632,33 @@ async function dashboard(t='Overview'){
  }
  if(t==='Overview'){
   const from=$('#from'),to=$('#to')
+  const history=$('#statisticsHistory')
+  const reset=$('#resetStatistics')
+  let showHistory=false
   const renderPeriod=()=>{
-   $('#insights').innerHTML=insights(adminData,esc,from.value,to.value)
+   $('#statisticsScope').textContent=statisticsScope(showHistory)
+   history.textContent=showHistory?'Voir la période en cours':'Voir l’historique'
+   $('#insights').innerHTML=insights(statisticsPeriod(adminData,showHistory),esc,from.value,to.value)
+  }
+  history.onclick=()=>{
+   showHistory=!showHistory
+   renderPeriod()
+  }
+  reset.onclick=async()=>{
+   if(!confirm('Commencer une nouvelle période à zéro ? L’historique reste consultable.'))return
+   reset.disabled=true
+   try{
+    const checkpoint=await api('reset-statistics',{confirm:true})
+    if(!reset.isConnected)return
+    adminData.statisticsReset=checkpoint
+    from.value=''
+    to.value=''
+    showHistory=false
+    history.hidden=false
+    renderPeriod()
+    toast('Nouvelle période démarrée')
+   }catch(error){toast(error.message)}
+   finally{reset.disabled=false}
   }
   $('#period').oninput=renderPeriod
   $('#resetPeriod').onclick=()=>{

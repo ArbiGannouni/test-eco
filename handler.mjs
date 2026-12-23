@@ -5,7 +5,7 @@ import {revision,config} from './commerce.mjs'
 import {randomUUID} from 'node:crypto'
 import {authorized, login, logout} from './auth.mjs'
 import {validDesign} from './public/design.js'
-import {resetVisits,restore,withinLimit,mobileOrders,design,publish,loadImage,saveImage,catalog,orders,setting,change,lookup,visit,recentOrderAlerts,hosted,pool} from './storage.mjs'
+import {resetStatistics,resetVisits,restore,withinLimit,mobileOrders,design,publish,loadImage,saveImage,catalog,orders,setting,change,lookup,visit,recentOrderAlerts,hosted,pool} from './storage.mjs'
 const demo=process.env.LIVE_CHECKOUT!=='true'||(hosted&&!pool)
 export default async function handler(req,res){
  const url=new URL(req.url,'http://localhost').pathname
@@ -70,6 +70,7 @@ export default async function handler(req,res){
  await publish(body)
  return send({ok:true})
  }
+ if(url==='/api/reset-statistics')return send(await resetStatistics(body))
  if(url==='/api/reset-visits')return send(await resetVisits(body))
  if(url==='/api/restore')return send(await restore(body))
  if(url==='/api/upload'||url==='/api/restore-image'){
@@ -92,8 +93,8 @@ export default async function handler(req,res){
  }
  if(url==='/api/order-alerts')return send({orders:await recentOrderAlerts()})
  if(url!=='/api/admin')return send({},404)
- const [products,list,settings,visits,theme,metrics,visitReset]=await Promise.all([catalog(),orders(),setting('settings'),setting('visits',0),design(),setting('metrics'),setting('visitReset',null)])
+ const [products,list,settings,visits,theme,metrics,visitReset,statisticsReset]=await Promise.all([catalog(),orders(),setting('settings'),setting('visits',0),design(),setting('metrics'),setting('visitReset',null),setting('statisticsReset',null)])
  const {deliveryCost,...visible}=config(settings)
- send({products,orders:list,design:theme,settings:visible,deliveryCost,visits,metrics,visitReset,revision:revision(products)})
+ send({products,orders:list,design:theme,settings:visible,deliveryCost,visits,metrics,visitReset,statisticsReset,revision:revision(products)})
  }catch(e){send({error:e.business?e.message:'Opération impossible. Vérifiez vos informations et réessayez.'},400)}
 }

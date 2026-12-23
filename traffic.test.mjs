@@ -31,3 +31,20 @@ test('seuls le pays et la ville sont retenus',()=>{
  assert.ok(validLocationMetric('2026-02-12/geo/TN/Hammam Lif'))
  assert.ok(!validLocationMetric('2026-02-12/geo/TN/Tunis/other'))
 })
+
+test('une nouvelle période conserve l’historique et compte les nouvelles visites et commandes',async()=>{
+ const {statisticsPeriod}=await import('./public/insights.js')
+ const visitKey='2026-02-12/facebook/visit'
+ const reset={at:'2026-02-12T12:30:00Z',visits:26,metrics:data.metrics}
+ const oldOrder={date:'2026-02-12T10:00:00Z'}
+ const newOrder={date:'2026-02-12T13:00:00Z'}
+ const original={...data,orders:[oldOrder],statisticsReset:reset}
+ const empty=statisticsPeriod(original)
+ assert.deepEqual([empty.visits,empty.metrics,empty.orders],[0,{},[]])
+ const next={...original,visits:27,orders:[oldOrder,newOrder],metrics:{...data.metrics,[visitKey]:4}}
+ const current=statisticsPeriod(next)
+ assert.equal(current.visits,1)
+ assert.deepEqual(current.metrics,{[visitKey]:1})
+ assert.deepEqual(current.orders,[newOrder])
+ assert.equal(statisticsPeriod(next,true),next)
+})
