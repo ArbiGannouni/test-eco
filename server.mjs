@@ -9,10 +9,10 @@ http.createServer(async(req,res)=>{
  for(const {key,value} of config.headers[0].headers)res.setHeader(key,value)
  try{
  const url=new URL(req.url,'http://localhost').pathname
- if(url.startsWith('/api/'))return await handler(req,res)
+ if(url.startsWith('/api/')||url.startsWith('/produit/'))return await handler(req,res)
  const file=path.resolve('public','.'+(url.endsWith('/')?url+'index.html':url))
  if(!file.startsWith(path.resolve('public')+'/')||!fs.existsSync(file)||!fs.statSync(file).isFile()){res.writeHead(404);res.end();return}
- res.setHeader('Content-Type',({'.webmanifest':'application/manifest+json','.mp3':'audio/mpeg','.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.webp':'image/webp','.woff2':'font/woff2'})[path.extname(file)]||'application/json')
+ res.setHeader('Content-Type',({'.webmanifest':'application/manifest+json','.mp4':'video/mp4','.mp3':'audio/mpeg','.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.webp':'image/webp','.woff2':'font/woff2'})[path.extname(file)]||'application/json')
  const stat=fs.statSync(file)
  const etag='"'+stat.size+'-'+stat.mtimeMs+'"'
  res.setHeader('ETag',etag)

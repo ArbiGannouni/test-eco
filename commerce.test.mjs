@@ -53,3 +53,23 @@ test('la localité doit appartenir au gouvernorat et le port est inclus par déf
  assert.throws(()=>createOrder([{...item}],{}, {...input,city:'Sfax'}),/gouvernorat/)
  assert.equal(createOrder([{...item}],{},input).fee,0)
 })
+
+test('références uniques, recherche multilingue et vidéos',async()=>{
+ const {matchesProduct}=await import('./public/commerce.js')
+ const p={...item,name:'Raclette télescopique',sku:'ENP-UEHH1XZT',keywords:'مساحة زجاج',gallery:['/images/91.webp'],video:'/videos/ENP-UEHH1XZT.mp4'}
+ validateProducts([p])
+ for(const term of ['telescopique','enpuehh1xzt','مسّاحة الزجاج'])assert.ok(matchesProduct(p,term))
+ assert.throws(()=>validateProducts([p,{...p,id:'b',sku:'enp-uehh1xzt'}]))
+ assert.throws(()=>validateProducts([{...p,video:'http://example.com/file.mp4'}]))
+ assert.throws(()=>validateProducts([{...p,gallery:['javascript:alert(1)']}]))
+ assert.equal(retail({...p,old:60}).onSale,false)
+})
+test('livraison incluse et coût interne sans double facturation',()=>{
+ const products=[{...item}]
+ const order=createOrder(products,{deliveryCost:8},input)
+ assert.equal(order.total,71.8)
+ editOrder(products,order,{status:'Cancelled',version:0})
+ assert.equal(order.costs.shipping,0)
+ editOrder(products,order,{status:'Delivered',version:1})
+ assert.equal(order.costs.shipping,8)
+})

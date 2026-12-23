@@ -11,10 +11,13 @@ self.addEventListener('push',event=>{
   tag:test?'velnori-test':number||'velnori-order'
   })
   // Only store the time and kind, never order data.
-  const receipt={time:Date.now(),test:Boolean(test)}
+  const clients=await self.clients.matchAll({type:'window',includeUncontrolled:true})
+  const background=!clients.some(c=>c.visibilityState==='visible'&&(new URL(c.url).pathname.startsWith('/commandes/')||new URL(c.url).hash==='#dashboard'))
+  const receipt={time:Date.now(),test:Boolean(test),background}
   const cache=await caches.open('velnori-alerts')
   await cache.put('/last-alert',Response.json(receipt))
-  const clients=await self.clients.matchAll({type:'window',includeUncontrolled:true})
+  if(test)await cache.put('/last-push-test',Response.json(receipt))
+  if(background)await cache.put('/last-background-alert',Response.json(receipt))
   for(const client of clients)client.postMessage('alert-shown')
  })())
 })

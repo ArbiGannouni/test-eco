@@ -1,5 +1,5 @@
 import {localities} from './localities.js'
-import {availability,regions,pages,retail,statuses,costs,day,number,margin} from './commerce.js'
+import {matchesProduct,availability,regions,pages,retail,statuses,costs,day,number,margin} from './commerce.js'
 import {mountAlerts} from './alerts.js'
 let settings={},adminData={},rawProducts=[]
 const frenchTheme=t=>({...t,title:t.title==='Shop everyday essentials'?'Les essentiels du quotidien':t.title,heading:t.heading==='Trending now'?'Tendances du moment':t.heading})
@@ -52,12 +52,12 @@ function header(){
  $('link[rel=icon]').href=theme.icon||'/velnori-mark.svg'
  for(const [key,value] of Object.entries({accent:theme.accent,ink:theme.ink,paper:theme.background,surface:theme.surface,cta:theme.button,ctaText:theme.buttonText,round:theme.radius+'px',columns:theme.columns,type:fonts[theme.font]}))document.body.style.setProperty('--'+key,value)
  $('#announcement')?.remove()
- if(storefront&&theme.announcement){
- const bar=document.createElement('div');bar.id='announcement';bar.textContent=theme.announcement
+ if(storefront){
+ const bar=document.createElement('div');bar.id='announcement';bar.textContent=[theme.announcement,!fee()?'Livraison incluse':'','Paiement à la livraison'].filter(Boolean).join(' · ')
  $('header').before(bar)
  }
  $('#bar').innerHTML=`<button class="brand" data-action="home">${logo()}</button>
- <nav>${['Shop','Categories','Deals'].map(n=>`<button class="${mode===n?'active':''}" data-action="${n}">${labels[n]} ${n==='Categories'?icon('chevron-down',15):''}</button>`).join('')}
+ <nav>${['Shop','Categories','Deals'].filter(n=>n!=='Deals'||products.some(p=>p.onSale)).map(n=>`<button class="${mode===n?'active':''}" data-action="${n}">${labels[n]} ${n==='Categories'?icon('chevron-down',15):''}</button>`).join('')}
  ${admin?` <button data-action="admin" class="${mode==='Dashboard'?'active':''}">${icon('layout-dashboard',17)} Administration</button>`:''}</nav>
  <label class="search">${icon('search',19)}<input type="search" value="${esc(query)}" placeholder="Rechercher un produit…" data-search></label>
  <button class="fav" aria-label="Favoris" data-action="browse:Wishlist">${icon('heart',24)}<i id="liked"></i></button>
@@ -66,9 +66,9 @@ function header(){
  counts()
 }
 function counts(){$('#count').textContent=items().reduce((n,i)=>n+i.q,0);$('#liked').hidden=!products.some(p=>likes.includes(p.id))}
-function menu(){modal('Menu',`<div class="stack"><button data-action="home">Boutique</button><button data-action="chooseCategory">Catégories</button><button data-action="browse:Deals">Promotions</button>${admin?`<button data-action="admin">Administration</button>`:''}</div>`)}
-function home(){popup.close();history.replaceState(null,'',location.pathname+location.search);mode='Shop';category=query=sort='';shop();scrollTo(0,0)}
-function browse(m,c=''){popup.close();history.replaceState(null,'',location.pathname);mode=m;category=c;query=sort='';shop();$('#catalog').scrollIntoView()}
+function menu(){modal('Menu',`<div class="stack"><button data-action="home">Boutique</button><button data-action="chooseCategory">Catégories</button>${products.some(p=>p.onSale)?'<button data-action="browse:Deals">Promotions</button>':''}${admin?`<button data-action="admin">Administration</button>`:''}</div>`)}
+function home(){popup.close();history.replaceState(null,'','/');mode='Shop';category=query=sort='';shop();scrollTo(0,0)}
+function browse(m,c=''){popup.close();history.replaceState(null,'','/');mode=m;category=c;query=sort='';shop();$('#catalog').scrollIntoView()}
 const categories=()=>[...new Set(products.map(p=>p.category))]
 function cats(){
  return categories().map((c,i)=>{
@@ -90,6 +90,7 @@ function hero(change=0){
  slide=(slide+change+list.length)%list.length
  const s=list[slide],p=byId(s.product)||(!s.product&&products.find(item=>item.name===s.subtitle)),src=s.image||p?.image
  const action=p?'detail:'+p.id:'catalog'
+ box.dataset.first=String(slide===0)
  box.className='slide'+s.product+(s.layout==='Full background'?' cover':s.layout==='Side photo'?' side':'')
  box.style.background='linear-gradient(115deg,'+s.start+','+s.end+')'
  box.style.color=s.ink
@@ -105,31 +106,69 @@ function hero(change=0){
  <div class="arrows"><button aria-label="Bannière précédente" data-action="hero:-1">${icon('arrow-left',19)}</button><button aria-label="Bannière suivante" data-action="hero:1">${icon('arrow-right',19)}</button></div>`:''}`
 }
 function searchFor(v){
- if(mode==='Dashboard'||mode==='Info'){history.replaceState(null,'',location.pathname);mode='Shop';shop();$('.search input').value=v;$('.search input').focus()}
+ if(mode==='Dashboard'||mode==='Info'){history.replaceState(null,'','/');mode='Shop';shop();$('.search input').value=v;$('.search input').focus()}
  query=v;grid();$('#catalog').scrollIntoView({behavior:'instant'})
 }
 const observer=new IntersectionObserver(entries=>entries.forEach(e=>{if(e.isIntersecting){e.target.classList.add('seen');observer.unobserve(e.target)}}))
 function grid(){
  observer.disconnect()
- let list=products.filter(p=>(!category||category===p.category)&&(mode!=='Deals'||p.old>p.price)&&(mode!=='Wishlist'||likes.includes(p.id))&&(p.name+' '+p.category).toLowerCase().includes(query.trim().toLowerCase()))
+ let list=products.filter(p=>(!category||category===p.category)&&(mode!=='Deals'||p.onSale)&&(mode!=='Wishlist'||likes.includes(p.id))&&matchesProduct(p,query))
  if(sort)list.sort((a,b)=>sort==='low'?a.price-b.price:b.price-a.price)
  $('#catalog').innerHTML=`<div class="row"><h2>${query?'Résultats de recherche':esc(category)|| (mode==='Shop'?esc(theme.heading):labels[mode])}</h2>
  ${mode!=='Shop'||query?'<button class="link" data-action="home">Tout afficher</button>':''}
  <label class="sort">${icon('sliders-horizontal',16)}<select aria-label="Trier les produits" data-sort><option value="">Sélection</option><option value="low">Prix croissant</option><option value="high">Prix décroissant</option></select>${icon('chevron-down',15)}</label></div>
  <div class="grid">${list.map(p=>`<article><button class="picture" data-action="detail:${p.id}">${photo(p)}${theme.showDiscounts&&p.old>p.price?`<span class="badge">-${Math.round((1-p.price/p.old)*100)}%</span>`:''}</button>
- <button aria-label="Ajouter aux favoris · ${esc(p.name)}" class="save ${likes.includes(p.id)?'loved':''}" data-action="like:${p.id}">${icon('heart',18)}</button>
+ <button aria-pressed="${likes.includes(p.id)}" aria-label="${likes.includes(p.id)?'Retirer des':'Ajouter aux'} favoris · ${esc(p.name)}"  class="save ${likes.includes(p.id)?'loved':''}" data-action="like:${p.id}">${icon('heart',18)}</button>
  <button class="add" ${p.stock===0?'disabled':''} aria-label="Ajouter au panier" data-action="add:${p.id}">${icon('plus',19)}</button>
  <button class="name" data-action="detail:${p.id}">${esc(p.name)}</button><span class="stock">${availability(p)}</span><div class="cardPrice">${price(p)}</div></article>`).join('')}</div>
  ${list.length?'':`<p>${mode==='Deals'?'Aucune promotion en cours. Retrouvez tous nos produits dans la boutique.':'Aucun produit à afficher.'}</p><button class="primary" data-action="home">Tous les produits</button>`}`
  $('.sort select').value=sort
  document.querySelectorAll('article').forEach(a=>observer.observe(a))
 }
-function like(id,btn){likes=likes.includes(id)?likes.filter(i=>i!==id):[...likes,id];set('likes',likes);counts();btn.classList.toggle('loved');if(mode==='Wishlist')grid()}
+function like(id,btn){likes=likes.includes(id)?likes.filter(i=>i!==id):[...likes,id];set('likes',likes);counts();const saved=btn.classList.toggle('loved');btn.setAttribute('aria-pressed',String(saved));btn.setAttribute('aria-label',(saved?'Retirer des':'Ajouter aux')+' favoris · '+byId(id).name);if(mode==='Wishlist')grid()}
 const description=p=>fee()?(p.description||'').replace(/Prix de lancement, livraison comprise\./gi,'Prix de lancement.').replace(/Prix livraison comprise\.\s*/gi,''):p.description
+function delivery(){
+ return esc(settings.deliveryTime?'Délai estimé · '+settings.deliveryTime:'Délai à confirmer selon votre ville.')+
+ (!settings.deliveryTime&&settings.whatsapp?' <a href="https://wa.me/'+esc(settings.whatsapp)+'?text=Bonjour%2C%20quel%20est%20le%20d%C3%A9lai%20de%20livraison%20pour%20ma%20ville%20%3F" target="_blank" rel="noopener noreferrer">Demander le délai avant de commander</a>':'')
+}
 function detail(id){
  const p=byId(id)
- modal(p.name,`<div class="preview">${photo(p,true)}</div><h3>${price(p)}</h3><p>${esc(description(p))}</p><p>${availability(p)} · ${fee()?'Livraison par commande '+money(fee()):'Livraison incluse'}</p><button class="primary" ${p.stock===0?'disabled':''} data-action="increase:${id}">${icon('shopping-bag',19)} Ajouter au panier</button>`)
+ if(!p)return toast('Produit indisponible')
+ const path='/produit/'+id
+ if(location.pathname!==path)history.pushState({product:id},'',path)
+ document.title=p.name+' · '+theme.name
+ const photos=[...new Set([p.image,...(p.gallery||[])])]
+ const gallery=`<div class="gallery">${photos.map((src,i)=>`<button aria-label="Photo ${i+1}" data-photo="${i}" aria-pressed="${i===0}"><img src="${esc(src)}" alt=""></button>`).join('')}<button data-photo="zoom" aria-pressed="false">Zoom +</button>${p.video?'<button data-photo="video" aria-pressed="false">▶ Vidéo</button>':''}</div>`
+ modal(p.name,`<div class="preview">${photo(p,true)}</div>${gallery}
+ <div class="row"><h3>${price(p)}</h3><button class="outline" id="share">Partager</button></div>
+ ${p.sku?`<small>Réf. SKU · ${esc(p.sku)}</small>`:''}
+ <p>${esc(p.sku?(description(p)||'').replace(/\s*Réf\.\s*ENP-[A-Z0-9]+$/i,''):description(p))}</p>
+ ${p.specs?`<details open><summary>Caractéristiques</summary><ul>${p.specs.split('\n').filter(Boolean).map(s=>'<li>'+esc(s)+'</li>').join('')}</ul></details>`:''}
+ <p>${availability(p)} · ${fee()?'Livraison par commande '+money(fee()):'Livraison incluse'} · Paiement à la livraison</p><p>${delivery()}</p>
+ <button class="primary" ${p.stock===0?'disabled':''} data-action="increase:${id}">${icon('shopping-bag',19)} Ajouter au panier</button>`)
+ const galleryBox=$('.gallery')
+ if(galleryBox)galleryBox.onclick=e=>{
+  const btn=e.target.closest('[data-photo]')
+  if(!btn)return
+  for(const child of galleryBox.children)child.setAttribute('aria-pressed',String(child===btn))
+  const index=btn.dataset.photo
+  $('.preview').classList.toggle('zoomed',index==='zoom')
+  $('.preview').innerHTML=index==='video'?`<video controls playsinline preload="metadata" src="${esc(p.video)}"></video>`:photo({...p,image:index==='zoom'?p.image:photos[index]},true)
+ }
+ $('#share').onclick=async()=>{
+  const url=location.origin+path
+  try{if(navigator.share)return await navigator.share({title:p.name,url})}catch(e){if(e.name==='AbortError')return}
+  try{await navigator.clipboard.writeText(url);$('#share').textContent='Lien copié'}catch{prompt('Copier ce lien',url)}
+ }
 }
+popup.addEventListener('close',()=>{
+ if(popup.open)return
+ popup.querySelector('video')?.pause()
+ if(location.pathname.startsWith('/produit/')&&!location.hash){
+  history.replaceState(null,'','/')
+  document.title=theme.name+' — '+theme.title
+ }
+})
 function add(id,n=1){
  if(n>0&&(cart[id]||0)>=Math.min(99,byId(id)?.stock??99)){toast('Quantité indisponible');return}
  cart[id]=Math.min(99,(cart[id]||0)+n);if(!cart[id])delete cart[id];set('bag',cart);counts();if(!popup.open)toast('Ajouté au panier')}
@@ -149,13 +188,13 @@ function checkout(){
  modal('Votre commande',`<form id="checkout">
  <div>${items().map(p=>`<div class="line">${photo(p)}<div>${esc(p.name)}<br><b>${money(p.price)}</b></div><label>Quantité<input aria-label="Quantité de ${esc(p.name)}" type="number" data-quantity="${p.id}" required min="1" max="${Math.min(99,p.stock??99)}" value="${p.q}"></label></div>`).join('')}</div>
  <div id="summary">${summary()}</div>
- <strong>Paiement à la livraison</strong>
+ <strong>Paiement à la livraison</strong><div>${delivery()}</div>
  <label>Nom et prénom<input autocomplete="name" name="customer" maxlength="120" required></label>
  <label>Téléphone<input type="tel" autocomplete="tel" name="phone" placeholder="+216 XX XXX XXX" maxlength="30" required></label>
  <label>Gouvernorat<select required name="region" autocomplete="address-level1"><option value="">Choisir un gouvernorat</option>${regionsList}</select></label>
  <label>Ville<select name="city" autocomplete="address-level2" required><option value="">Choisir le gouvernorat d’abord</option></select></label>
  <label>Adresse complète<input name="address" autocomplete="street-address" maxlength="450" required></label>
- <div>En validant, vous acceptez les <a href="#cgv" target="_blank" rel="noopener">conditions de vente</a>. <a href="#confidentialite" target="_blank" rel="noopener">Confidentialité</a></div>
+ <div>En validant, vous acceptez les <a href="/#cgv" target="_blank" rel="noopener">conditions de vente</a>. <a href="/#retours" target="_blank" rel="noopener">Retours</a> · <a href="/#confidentialite" target="_blank" rel="noopener">Confidentialité</a></div>
  <span role="alert"></span><button class="primary">Confirmer la commande</button></form>`)
  const checkoutForm=$('#checkout')
  checkoutForm.elements.region.onchange=()=>{
@@ -187,7 +226,7 @@ async function place(e){
   const view=summary()
   cart={};set('bag',cart);counts()
   set('lastOrder',result.id)
-  modal('Commande reçue',`<h3>${esc(result.number)}</h3><p>Nous vous contacterons pour confirmer la livraison.</p>${lines}${view}<a class="primary" href="#suivi/${result.id}">Suivre ma commande</a><p>Conservez le lien de suivi. Il est privé.</p>`)
+  modal('Commande reçue',`<h3>${esc(result.number)}</h3><p>Nous vous contacterons pour confirmer la livraison.</p>${lines}${view}<a class="primary" href="/#suivi/${result.id}">Suivre ma commande</a><p>Conservez le lien de suivi. Il est privé.</p>`)
   api('store').then(data=>{products=data.products;settings=data.settings;if($('#catalog'))grid()})
  }catch(err){
   form.querySelector('[role=alert]').textContent=err.message
@@ -207,7 +246,7 @@ function whatsapp(){
  return settings.whatsapp?`<a class="support" href="https://wa.me/${esc(settings.whatsapp)}?text=Bonjour%20Velnori" target="_blank" rel="noopener noreferrer">WhatsApp</a>`:''
 }
 function footer(){
- $('#links').innerHTML=`<a href="#suivi">Suivi de commande</a>${Object.entries(pages).map(([id,title])=>`<a href="#${id}">${title}</a>`).join('')}${whatsapp()}`
+ $('#links').innerHTML=`<a href="#suivi">Suivi de commande</a>${Object.entries(pages).map(([id,title])=>`<a href="#${id}">${title}</a>`).join('')}${settings.tiktok?`<a href="${esc(settings.tiktok)}" target="_blank" rel="noopener noreferrer">TikTok</a>`:''}${whatsapp()}`
 }
 function info(key,id){
  popup.close();mode='Info';query='';header();scrollTo(0,0)
@@ -215,19 +254,27 @@ function info(key,id){
  document.title=title+' · '+theme.name
  const texts={
  livraison:`Livraison en Tunisie. ${fee()?'Frais par commande : '+money(fee())+'.':'Les frais de livraison sont inclus dans les prix affichés.'} Vous payez à la réception. Nous confirmons la disponibilité, l’adresse et le délai par téléphone avant l’expédition. Consultez votre lien de suivi pour connaître le dernier statut communiqué par la boutique.`,
- retours:'Pour signaler un défaut, une erreur de livraison ou demander un retour, contactez le service client avec votre numéro de commande. Précisez le motif et conservez le produit et son emballage. Nous vous indiquerons la procédure, les frais éventuels et les modalités de remboursement. Vos droits légaux restent applicables.',
+ retours:'Pour demander un retour, écrivez-nous sur WhatsApp ou contactez-nous par téléphone en indiquant votre numéro de commande. Dites-nous si vous souhaitez vous rétracter ou si le produit présente un problème. Conservez une preuve de votre demande et de votre envoi. Contactez-nous pour connaître l’adresse de retour et le mode de remboursement.',
  confidentialite:'Nous utilisons vos nom, téléphone, adresse et articles commandés pour confirmer, livrer et suivre votre commande et traiter les retours. Les données nécessaires à la livraison peuvent être communiquées au fournisseur et au transporteur. La boutique est hébergée par Vercel et utilise Neon pour les commandes. Le panier, les favoris et le dernier lien de suivi sont conservés dans votre navigateur. Nous comptons les visites par session sans enregistrer votre identité dans les statistiques de visites. WhatsApp est un service externe accessible à votre initiative. Contactez-nous pour demander l’accès, la correction ou la suppression de vos données, sous réserve des obligations légales de conservation.',
  cgv:'Les prix sont en dinars tunisiens. Le récapitulatif indique les quantités, les frais éventuels et le total avant validation. Le paiement se fait à la livraison. La commande est soumise à confirmation de disponibilité et de livraison par téléphone. Pour demander une modification ou une annulation, contactez-nous rapidement avec la référence. Les conditions de retour et les garanties prévues par la loi restent applicables.'
  }
- main.innerHTML=`<section class="info"><button data-action="home">← Boutique</button><h1>${title}</h1><div id="pageText"></div><p>${esc(settings.seller||theme.name)} · Service client</p>${whatsapp()}</section>`
+ main.innerHTML=`<section class="info"><button data-action="home">← Boutique</button><h1>${title}</h1><div id="pageText"></div><p>${esc([settings.seller||theme.name,settings.sellerAddress].filter(Boolean).join(' · '))}${settings.whatsapp?` · <a href="tel:+${esc(settings.whatsapp)}">+${esc(settings.whatsapp)}</a>`:''}</p>${whatsapp()}</section>`
  const box=$('#pageText')
  if(key!=='suivi'){
-  box.innerHTML=`<p>${esc(texts[key])}</p><p>${esc(settings[key])}</p>`
+  box.innerHTML=`<p>${esc(texts[key])}</p><p>${esc(settings[key])}</p>${key==='livraison'?`<p>${delivery()}</p>`:''}`
+  if(key==='retours')box.insertAdjacentHTML('beforeend',`
+   <h2>Changement d’avis</h2>
+   <p>Sauf exception légale, vous disposez de 10 jours ouvrables à compter de la réception pour nous notifier votre rétractation. Les frais de renvoi sont à votre charge. Le montant payé est remboursé dans les 10 jours ouvrables suivant le retour du produit.</p>
+   <h2>Produit non conforme ou livré en retard</h2>
+   <p>Si le produit ne correspond pas à la commande ou si le délai de livraison convenu n’a pas été respecté, vous pouvez le restituer en l’état dans les 10 jours ouvrables suivant la livraison. Le prix payé et les frais associés sont remboursés dans les 10 jours ouvrables suivant la restitution.</p>
+   <h2>Exceptions</h2>
+   <p>La rétractation peut être exclue notamment pour des produits personnalisés, non réexpédiables ou périssables. Vos droits en cas de défaut apparent ou caché restent applicables.</p>
+   <a href="https://www.justice.gov.tn/fileadmin/medias/Textes_et_documents/References_juridiques/L_2000-83_fr.pdf" target="_blank" rel="noopener">Loi tunisienne n° 2000-83, articles 30 à 32</a>`)
   return
  }
  const last=get('lastOrder','')
  if(!id){
-  box.innerHTML=`<p>Ouvrez le lien privé fourni lors de votre commande ou collez-le ici.</p><form><label>Lien de suivi<input required name="link"></label><button class="primary">Consulter</button></form>${last?`<p><a href="#suivi/${esc(last)}">Dernière commande sur cet appareil</a></p>`:''}`
+  box.innerHTML=`<p>Ouvrez le lien privé fourni lors de votre commande ou collez-le ici.</p><form><label>Lien de suivi<input required name="link"></label><button class="primary">Consulter</button></form>${last?`<p><a href="/#suivi/${esc(last)}">Dernière commande sur cet appareil</a></p>`:''}`
   box.querySelector('form').onsubmit=e=>{e.preventDefault();location.hash='suivi/'+encodeURIComponent(e.target.elements.link.value.trim().split('/').pop())}
   return
  }
@@ -248,7 +295,10 @@ function overview(){
  const known=final.filter(o=>margin(o)!==null)
  const visits=adminData.visits
  const cards=[['Visites',visits],['Commandes',salesOrders.length],['Conversion',visits?(100*salesOrders.filter(o=>o.requestId).length/visits).toFixed(1)+' %':'—'],['CA livré',money(done.reduce((s,o)=>s+o.total,0))],['Bénéfice renseigné',known.length?money(known.reduce((s,o)=>s+margin(o),0)):'—'],['Coûts à compléter',final.length-known.length]]
- return `<div class="stats">${cards.map(([k,v])=>`<div>${k}<b>${v}</b></div>`).join('')}</div><p>Conversion = commandes depuis la mise en place du suivi ÷ visites par session. Les montants portent sur les commandes en TND. Le bénéfice exclut les commandes sans coûts complets.</p><h3>Dernières commandes</h3>`
+ return `<div class="stats">${cards.map(([k,v])=>`<div>${k}<b>${v}</b></div>`).join('')}</div><p>Conversion = commandes depuis la mise en place du suivi ÷ visites par session. Les montants portent sur les commandes en TND. Le bénéfice exclut les commandes sans coûts complets.</p><p>${orders.length-salesOrders.length} commande(s) de test exclue(s). Les visites restent comptées par session.</p>
+ <p>${rawProducts.filter(p=>p.stock==null).length} stocks et ${rawProducts.filter(p=>p.cost==null).length} coûts fournisseur à compléter. <button class="link" data-action="dashboard:Products">Gérer le catalogue</button></p>
+ ${adminData.deliveryCost==null?'<p>Coût de livraison à renseigner dans les <button class="link" data-action="dashboard:Settings">réglages</button>.</p>':''}
+ <h3>Dernières commandes</h3>`
 }
 function filtered(){
  const f=filters
@@ -299,6 +349,11 @@ function manage(id){
   return {id,version:o.version||0,status:d.status,tracking:d.tracking,carrier:d.carrier,sent:!!d.sent,test:!!d.test,costs:Object.fromEntries(Object.keys(costs).map(k=>[k,d[k]===''?null:Number(d[k])]))}
  }
  form.elements.status.onchange=()=>{
+  if(o.deliveryRate!=null&&!o.history?.some(h=>h.status==='Delivered')){
+   const noDelivery=['Cancelled','Returned'].includes(form.elements.status.value)
+   if(noDelivery&&Number(form.elements.shipping.value)===o.deliveryRate)form.elements.shipping.value='0'
+   if(!noDelivery&&form.elements.shipping.value==='0')form.elements.shipping.value=String(o.deliveryRate)
+  }
   if(form.elements.status.value==='Returned'&&o.status!=='Returned'&&form.elements.returns.value==='0')form.elements.returns.value=''
   form.oninput()
  }
@@ -321,10 +376,13 @@ function submit(form,fn){
 }
 function settingsPanel(){
  return `<section class="settings"><h3>Service client et livraison</h3>
- <form id="config">${field('WhatsApp avec indicatif','whatsapp',settings.whatsapp,'tel',false)}${amountField('Livraison facturée par commande (TND)','fee',fee())}${amountField('Coût de livraison par défaut (TND)','deliveryCost',adminData.deliveryCost)}
- ${field('Identité du vendeur, adresse et contact publics','seller',settings.seller,'text',false)}
+ <form id="config">${field('WhatsApp avec indicatif','whatsapp',settings.whatsapp,'tel',false)}${amountField('Livraison facturée par commande (TND)','fee',fee())}${amountField('Coût par livraison réussie (TND)','deliveryCost',adminData.deliveryCost)}
+ ${field('Identité légale du vendeur','seller',settings.seller,'text',false)}
+ ${field('Adresse publique du vendeur','sellerAddress',settings.sellerAddress,'text',false)}
+ ${field('Délai de livraison estimé (visible avant la commande)','deliveryTime',settings.deliveryTime,'text',false)}
+ ${field('Profil TikTok · https://www.tiktok.com/@votrecompte','tiktok',settings.tiktok,'url',false)}
  <h3>Compléments aux pages de la boutique</h3>
- ${Object.entries(pages).map(([k,t])=>`<label>${t}<textarea name="${k}" maxlength="5000">${esc(settings[k])}</textarea></label>`).join('')}
+ ${Object.entries(pages).map(([k,t])=>`<label>${t}<textarea name="${k}" maxlength="5000" placeholder="${k==='retours'?'Délai, état accepté, procédure, frais, adresse de retour, mode et délai de remboursement':''}">${esc(settings[k])}</textarea></label>`).join('')}
  <span role="alert"></span><button class="primary">Enregistrer les réglages</button></form>
  <h3>Sauvegarde chiffrée</h3><p>Catalogue, images téléversées référencées, commandes, statistiques et réglages. Gardez le fichier et son mot de passe séparément. Aucun mot de passe de connexion n’est exporté.</p>
  <form id="backup"><label>Mot de passe de sauvegarde<input type="password" autocomplete="new-password" required minlength="12"></label><span role="alert"></span><button class="primary">Télécharger la sauvegarde</button></form></section>`
@@ -357,10 +415,19 @@ async function dashboard(t='Overview'){
  adminData=result;rawProducts=result.products;products=rawProducts.map(p=>retail(p));orders=result.orders;theme=frenchTheme(result.design||defaults);settings=result.settings;header()
  main.innerHTML=`<section class="admin"><div class="row"><h2>Tableau de bord</h2><button class="link" data-action="password">Mot de passe</button><button class="outline" data-action="signOut">Déconnexion</button></div>
  <div id="orderAlerts"></div><div class="tabs">${Object.entries(tabs).map(([n,label])=>`<button class="${t===n?'active':''}" data-action="dashboard:${n}">${label}</button>`).join('')}</div>
- ${t==='Overview'?overview()+orderList(orders.filter(o=>!o.archived).slice(0,5)):t==='Orders'?orderTools():t==='Settings'?settingsPanel():t==='Categories'?categoryPanel():t==='Design'?'<div id="studio"></div>':`<div class="row"><button class="outline" data-action="importer">${icon('upload',17)} Importer un CSV</button><button class="primary" data-action="edit">+ Ajouter un produit</button></div>
- ${rawProducts.map(p=>`<div class="line">${photo(p)}<div><b>${esc(p.name)}</b><br>${esc(p.category)} · Stock : ${p.stock??'non renseigné'}${p.promo?'<br>Promotion du '+esc(p.promo.start)+' au '+esc(p.promo.end)+' · '+money(p.promo.price):''}</div>${money(p.price)}<button aria-label="Modifier" data-action="edit:${p.id}">${icon('pencil',18)}</button><button aria-label="Supprimer" data-action="removeProduct:${p.id}">${icon('trash-2',18)}</button></div>`).join('')}`}
+ ${t==='Overview'?overview()+orderList(orders.filter(o=>!o.archived&&!o.test).slice(0,5)):t==='Orders'?orderTools():t==='Settings'?settingsPanel():t==='Categories'?categoryPanel():t==='Design'?'<div id="studio"></div>':`<div class="row"><button class="outline" data-action="importer">${icon('upload',17)} Importer un CSV</button><button class="primary" data-action="edit">+ Ajouter un produit</button></div>
+ <details class="inventory"><summary>Modifier les stocks et les coûts fournisseur</summary><form id="inventory">
+ <p>Quantités disponibles chez le fournisseur. Laissez vide si la valeur est inconnue. Un stock de 0 bloque la vente.</p>
+ ${rawProducts.map((p,i)=>`<label>${esc(p.name)} · ${esc(p.sku)}</label><div class="pairs"><label>Stock<input type="number" name="stock${i}" min="0" max="100000000" step="1" value="${esc(p.stock)}"></label>${amountField('Coût unitaire (TND)','cost'+i,p.cost)}</div>`).join('')}
+ <span role="alert"></span><button class="primary">Enregistrer les stocks et coûts</button></form></details>
+ ${rawProducts.map(p=>`<div class="line">${photo(p)}<div><b>${esc(p.name)}</b><br>${esc(p.category)} · Stock : ${p.stock??'non renseigné'} · Coût fournisseur : ${p.cost==null?'non renseigné':money(p.cost)}${p.promo?'<br>Promotion du '+esc(p.promo.start)+' au '+esc(p.promo.end)+' · '+money(p.promo.price):''}</div>${money(p.price)}<button aria-label="Modifier" data-action="edit:${p.id}">${icon('pencil',18)}</button><button aria-label="Supprimer" data-action="removeProduct:${p.id}">${icon('trash-2',18)}</button></div>`).join('')}`}
  </section>`
  mountAlerts($('#orderAlerts'),api,()=>dashboard('Orders'))
+ if(t==='Products')submit($('#inventory'),async data=>{
+  const value=k=>data[k]===''?null:Number(data[k])
+  await saveProducts(rawProducts.map((p,i)=>({...p,stock:value('stock'+i),cost:value('cost'+i)})))
+  toast('Stocks et coûts enregistrés')
+ })
  if(t==='Orders')$('.filters').oninput=e=>{filters[e.target.name]=e.target.value;$('#orderList').innerHTML=orderList(filtered())}
  if(t==='Settings'){
   submit($('#config'),async d=>{
@@ -386,8 +453,29 @@ function removeProduct(id){if(confirm('Supprimer ce produit de la boutique ?'))s
 function edit(id){
  const p=rawProducts.find(x=>x.id===id)||{}
  modal(id?'Modifier le produit':'Ajouter un produit',`<form>${field('Nom du produit','name',p.name)}${field('Catégorie','category',p.category)}${field('Prix en TND','price',p.price,'number')}${field('Ancien prix en TND (facultatif)','old',p.old||'','number',false)}<label>Stock (vide si inconnu)<input name="stock" type="number" min="0" step="1" value="${esc(p.stock)}"></label>${amountField('Coût fournisseur unitaire (TND)','cost',p.cost)}
+ ${field('Référence SKU','sku',p.sku,'text',false)}
+ <label>Caractéristiques · une par ligne<textarea name="specs" maxlength="4000">${esc(p.specs)}</textarea></label>
+ ${field('Mots-clés en français et en arabe','keywords',p.keywords,'text',false)}
  <strong>Promotion · heure de Tunis</strong>${amountField('Prix réduit (vide pour désactiver)','sale',p.promo?.price)}<div class="pairs">${field('Du','start',p.promo?.start,'date',false)}${field('Au inclus','end',p.promo?.end,'date',false)}</div>
- ${field('Lien ou fichier image','image',p.image)}<input id="productUpload" type="file" accept="image/png,image/jpeg,image/webp">${field('Description','description',description(p),'text',false)}<button class="primary">Enregistrer</button><div role="alert"></div></form>`)
+ ${field('Lien ou fichier image','image',p.image)}<input id="productUpload" type="file" accept="image/png,image/jpeg,image/webp">${field('Description','description',description(p),'text',false)}<label>Galerie · 10 photos supplémentaires maximum, un lien par ligne<textarea name="gallery" rows="4">${esc(p.gallery?.join('\n'))}</textarea></label>
+ <label>Ajouter des photos d’utilisation<input type="file" id="galleryUpload" accept="image/png,image/jpeg,image/webp" multiple></label>
+ ${field('Vidéo MP4 ou WebM · lien HTTPS ou fichier du catalogue','video',p.video,'text',false)}
+ <button class="primary">Enregistrer</button><div role="alert"></div></form>`)
+ $('#galleryUpload').onchange=async e=>{
+  const form=e.target.form,files=[...e.target.files],area=form.elements.gallery
+  const error=form.querySelector('[role=alert]')
+  error.textContent=''
+  form.querySelector('button').disabled=true
+  try{
+   if(files.length+area.value.split('\n').filter(Boolean).length>10)throw Error('10 photos supplémentaires maximum.')
+   const {upload}=await import('./studio.js')
+   for(const file of files){
+    const url=await upload(file,api)
+    area.value=[area.value.trim(),url].filter(Boolean).join('\n')
+   }
+  }catch(err){error.textContent=err.message}
+  finally{form.querySelector('button').disabled=false;e.target.value=''}
+ }
  $('#productUpload').onchange=async e=>{
  const form=e.target.form
  form.querySelector('button').disabled=true
@@ -401,7 +489,7 @@ function edit(id){
  e.preventDefault()
  try{
  const data=Object.fromEntries(new FormData(e.target))
- const product={...p,...normalize(data,id),stock:data.stock===''?null:Number(data.stock),cost:data.cost===''?null:Number(data.cost),promo:data.sale?{price:Number(data.sale),start:data.start,end:data.end}:null}
+ const product={...p,...normalize(data,id),sku:data.sku.trim(),specs:data.specs.trim(),keywords:data.keywords.trim(),video:data.video.trim(),gallery:data.gallery.split('\n').map(x=>x.trim()).filter(Boolean),stock:data.stock===''?null:Number(data.stock),cost:data.cost===''?null:Number(data.cost),promo:data.sale?{price:Number(data.sale),start:data.start,end:data.end}:null}
  await saveProducts(id?rawProducts.map(p=>p.id===id?product:p):[product,...rawProducts])
  }catch(err){$('dialog [role=alert]').textContent=err.message}
  }
@@ -443,9 +531,13 @@ function route(){
  const [key,id]=location.hash.slice(1).split('/')
  if(key==='dashboard')dashboard()
  else if(key==='suivi'||Object.hasOwn(pages,key))info(key,id)
+ else if(location.pathname.startsWith('/produit/')){
+  mode='Shop';shop();detail(location.pathname.slice(9))
+ }
  else if(mode!=='Shop'||!$('#catalog'))home()
+ else if(popup.open)popup.close()
 }
-window.onhashchange=route
+window.onpopstate=route
 window.addEventListener('scroll',()=>$('#hero')?.style.setProperty('--scroll',Math.min(scrollY*.105,48)+'px'),{passive:true})
 api('store').then(data=>{
  demo=data.demo;products=data.products;admin=data.admin;theme=frenchTheme(data.design||defaults);settings=data.settings||{}
@@ -509,7 +601,7 @@ const actions={
  manage,download,rename,archive:archiveOrder,
  catalog:()=>$('#catalog').scrollIntoView(),
  home,Shop:home,Categories:chooseCategory,Deals:()=>browse('Deals'),chooseCategory,
- close:()=>popup.close(),admin:()=>{popup.close();location.hash='dashboard'},
+ close:()=>popup.close(),admin:()=>{popup.close();history.pushState(null,'','/#dashboard');dashboard()},
  password:()=>signIn(true),category:i=>browse('Categories',categories()[i]),
  increase:id=>{add(id);bag()},decrease:id=>{add(id,-1);bag()},
  add:id=>add(id),hero:i=>hero(Number(i)),browse:m=>browse(m),detail,like,

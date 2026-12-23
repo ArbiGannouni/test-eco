@@ -5,8 +5,8 @@ export const pages={livraison:'Livraison',retours:'Retours',confidentialite:'Con
 export const day=(date=new Date())=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Africa/Tunis'}).format(new Date(date))
 export function retail(p,today=day()){
  const {cost,promo,...item}=p
- if(promo&&promo.start<=today&&today<=promo.end)return {...item,price:promo.price,old:p.price}
- return item
+ if(promo&&promo.price>0&&promo.price<p.price&&promo.start<=today&&today<=promo.end)return {...item,onSale:true,price:promo.price,old:p.price}
+ return {...item,onSale:false}
 }
 export function margin(order){
  if(!['Delivered','Returned','Cancelled'].includes(order.status)||order.currency!=='TND')return null
@@ -16,3 +16,15 @@ export function margin(order){
 }
 export const number=o=>o.number||'V-'+o.id.slice(0,8).toUpperCase()
 export const availability=p=>p.stock==null?'Disponibilité à confirmer':p.stock===0?'Rupture de stock':'En stock'
+
+export function normalizeSearch(value){
+ return String(value??'').toLowerCase().normalize('NFKD').replace(/\p{M}|ـ/gu,'')
+  .replace(/ى/g,'ي').replace(/ة/g,'ه').replace(/œ/g,'oe')
+  .replace(/[^\p{L}\p{N}]+/gu,' ').trim()
+}
+export function matchesProduct(p,query){
+ const words=normalizeSearch(query).split(' ')
+ const text=normalizeSearch([p.name,p.category,p.sku,p.description,p.specs,p.keywords].join(' '))
+ const compact=text.replaceAll(' ','')
+ return words.every(w=>compact.includes(w)||(w.startsWith('ال')&&w.length>3&&compact.includes(w.slice(2))))
+}

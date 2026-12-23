@@ -85,15 +85,17 @@ export function mountAlerts(root,api,openOrders,loadAlerts=()=>api('order-alerts
   try{
    const cache=await caches.open('velnori-alerts')
    const started=Number(localStorage.getItem('velnori-push-test'))
-   const response=await cache.match('/last-alert')
+   const response=await cache.match(started?'/last-push-test':'/last-alert')
    if(started&&(!response||(await response.clone().json()).time<started)){
     receipt.textContent=Date.now()-started<20000?'Test en attente…':'Test non reçu. Vérifiez les notifications, les données en arrière-plan et la batterie pour Chrome et Velnori Commandes.'
     return
    }
    if(!response)return
-   const {time,test}=await response.json()
+   const {time,test,background}=await response.json()
+   const lastBackground=await cache.match('/last-background-alert')
+   const backgroundTime=lastBackground&&(await lastBackground.json()).time
    if(started&&time>=started)localStorage.removeItem('velnori-push-test')
-   receipt.textContent=(test?'Dernier test':'Dernière alerte commande')+' affiché'+(test?'':'e')+' par le navigateur le '+new Date(time).toLocaleString('fr-FR')+(test?' · Si vous ne voyez rien, autorisez les alertes dans les réglages du téléphone pour Chrome et Velnori Commandes.':'')
+   receipt.textContent=(test?'Dernier test':'Dernière alerte commande')+' affiché'+(test?'':'e')+(background===undefined?'':background?' en arrière-plan':' au premier plan')+' le '+new Date(time).toLocaleString('fr-FR')+(!background&&backgroundTime?' · Dernière réception en arrière-plan le '+new Date(backgroundTime).toLocaleString('fr-FR'):'')+(test?' · Si vous ne voyez rien, autorisez les alertes dans les réglages du téléphone pour Chrome et Velnori Commandes.':'')
   }catch{}
  }
  async function getWorker(){

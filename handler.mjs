@@ -1,3 +1,4 @@
+import {productPage} from './product-page.mjs'
 import {pushKey,subscribe,notifyOrder,testNotification} from './push.mjs'
 import {retail,day} from './public/commerce.js'
 import {revision,config} from './commerce.mjs'
@@ -15,6 +16,10 @@ export default async function handler(req,res){
  if(!image)return send({},404)
  res.writeHead(200,{'Content-Type':'image/webp','Cache-Control':'public, max-age=31536000, immutable','X-Content-Type-Options':'nosniff'})
  return res.end(image)
+ }
+ if(url==='/api/produit'||url.startsWith('/produit/')){
+  const id=req.query?.id||new URL(req.url,'http://localhost').searchParams.get('id')||url.slice(9)
+  return productPage(res,(await catalog()).find(p=>p.id===id))
  }
  if(url==='/api/store'){
  const [products,theme,settings,admin]=await Promise.all([catalog(),design(),setting('settings'),authorized(req)])

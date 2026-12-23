@@ -13,7 +13,15 @@ function text(s,n=120){return typeof s==='string'&&s.trim()&&s.length<=n}
 function date(s){return /^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s}
 export function validateProducts(list){
  check(Array.isArray(list)&&new Set(list.map(p=>p.id)).size===list.length)
+ const skus=new Set()
  for(const p of list){
+  if(p.sku){
+   check(typeof p.sku==='string'&&/^[a-z0-9._-]{1,80}$/i.test(p.sku)&&!skus.has(p.sku.toLowerCase()),'Référence SKU invalide ou déjà utilisée.')
+   skus.add(p.sku.toLowerCase())
+  }
+  for(const k of ['specs','keywords'])check(p[k]==null||(typeof p[k]==='string'&&p[k].length<=4000))
+  check(p.gallery==null||(Array.isArray(p.gallery)&&p.gallery.length<=10&&p.gallery.every(x=>x&&validImage(x))),'Vérifiez les 10 images supplémentaires maximum.')
+  check(!p.video||/^\/videos\/ENP-[A-Z0-9]{8}\.mp4$/.test(p.video)||(validImage(p.video)&&p.video.startsWith('https://')&&/\.(mp4|webm)([?#]|$)/i.test(p.video)),'Utilisez un lien HTTPS direct vers une vidéo MP4 ou WebM.')
   check(text(p.name,500)&&text(p.category,160)&&text(p.id)&&/^[a-zA-Z0-9-]+$/.test(p.id)&&p.price>0&&validAmount(p.price)&&validAmount(p.old??0)&&p.image&&validImage(p.image))
   check(p.stock==null||(Number.isSafeInteger(p.stock)&&p.stock>=0&&p.stock<=1e8),'Quantité en stock incorrecte.')
   check(p.cost==null||validAmount(p.cost),'Coût fournisseur incorrect.')
@@ -30,11 +38,12 @@ export function config(value={}){
 }
 export function validateSettings(body){
  const settings={}
- for(const k of ['whatsapp','seller',...Object.keys(pages)]){
+ for(const k of ['whatsapp','seller','sellerAddress','deliveryTime','tiktok',...Object.keys(pages)]){
   const value=body[k]??''
   check(typeof value==='string'&&value.length<=5000)
   settings[k]=value.trim()
  }
+ check(!settings.tiktok||/^https:\/\/(www\.)?tiktok\.com\/@[a-z0-9._]{1,40}\/?$/i.test(settings.tiktok),'Lien TikTok attendu https://www.tiktok.com/@votrecompte')
  check(!settings.whatsapp||/^[1-9]\d{7,14}$/.test(settings.whatsapp),'Numéro WhatsApp invalide.')
  check(validAmount(body.fee),'Frais de livraison invalides.')
  check(body.deliveryCost===null||validAmount(body.deliveryCost),'Coût de livraison invalide.')
@@ -58,7 +67,7 @@ export function createOrder(products,settings,body){
    check(p.stock>=q,'Stock insuffisant pour '+p.name+'. Actualisez votre panier.')
    p.stock-=q
   }
-  return {name:p.name,price:retail(p,today).price,q,id,reserved:p.stock!=null}
+  return {name:p.name,sku:p.sku,price:retail(p,today).price,q,id,reserved:p.stock!=null}
  })
  const fee=settings.fee||0
  const total=(Math.round(orderTotal(items)*1000)+Math.round(fee*1000))/1000
@@ -66,7 +75,7 @@ export function createOrder(products,settings,body){
  const unit=items.map(i=>products.find(p=>p.id===i.id).cost)
  const supplier=unit.every(Number.isFinite)?items.reduce((s,i,n)=>s+Math.round(unit[n]*1000)*i.q,0)/1000:null
  const id=randomUUID(),now=new Date().toISOString()
- return {id,number:'V-'+id.replaceAll('-','').slice(0,12).toUpperCase(),currency:'TND',items,fee,customer:customer.trim(),phone:tel,region,city:city.trim(),address:address.trim(),total,date:now,status:'Pending',history:[{status:'Pending',date:now}],costs:{supplier,shipping:settings.deliveryCost,returns:0},requestId:body.requestId}
+ return {id,number:'V-'+id.replaceAll('-','').slice(0,12).toUpperCase(),currency:'TND',items,fee,customer:customer.trim(),phone:tel,region,city:city.trim(),address:address.trim(),total,date:now,status:'Pending',history:[{status:'Pending',date:now}],deliveryRate:settings.deliveryCost,costs:{supplier,shipping:settings.deliveryCost,returns:0},requestId:body.requestId}
 }
 export function editOrder(products,o,body){
  check(o&&Object.hasOwn(statuses,body.status)&&body.version===(o.version||0),'Commande modifiée. Rechargez la liste.')
@@ -80,6 +89,10 @@ export function editOrder(products,o,body){
     if(!released(status))check(p&&p.stock!==0&&(p.stock==null||p.stock>=i.q),'Stock insuffisant pour réactiver la commande.')
     if(p?.stock!=null)p.stock+=released(status)?i.q:-i.q
    }
+  }
+  if(!body.costs&&o.deliveryRate!=null&&!o.history?.some(h=>h.status==='Delivered')){
+   if(released(status)&&o.costs.shipping===o.deliveryRate)o.costs.shipping=0
+   if(!released(status)&&released(o.status)&&o.costs.shipping===0)o.costs.shipping=o.deliveryRate
   }
   if(status==='Returned'&&o.costs?.returns===0&&!body.costs)o.costs.returns=null
   o.history??=[{status:o.status,date:o.date}]
@@ -111,5 +124,5 @@ export function tracking(o){
 // The manual adapter is the only active Ecomness transport. No external API calls.
 export function manualEcomness(o){
  check(o)
- return [number(o),o.customer,o.phone,[o.address,o.city,o.region].filter(Boolean).join(', '),...o.items.map(i=>i.name+' × '+i.q), 'À encaisser : '+o.total.toFixed(3)+' '+(o.currency||'USD')].join('\n')
+ return [number(o),o.customer,o.phone,[o.address,o.city,o.region].filter(Boolean).join(', '),...o.items.map(i=>i.name+(i.sku?' ('+i.sku+')':'')+' × '+i.q), 'À encaisser : '+o.total.toFixed(3)+' '+(o.currency||'USD')].join('\n')
 }
