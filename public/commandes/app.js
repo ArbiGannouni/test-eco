@@ -132,5 +132,5 @@ $('install').onclick=async()=>{
  $('install').hidden=true
 }
 window.addEventListener('appinstalled',()=>{$('help').textContent='Application installée.'})
-if('serviceWorker' in navigator)navigator.serviceWorker.register('/admin-worker.js').catch(()=>{})
+if('serviceWorker' in navigator)navigator.serviceWorker.register('/commandes/worker.js',{updateViaCache:'none'}).catch(()=>{})
 start()

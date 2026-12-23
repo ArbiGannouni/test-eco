@@ -84,16 +84,46 @@ export function mountAlerts(root,api,openOrders,loadAlerts=()=>api('order-alerts
  async function lastReceipt(){
   try{
    const cache=await caches.open('velnori-alerts')
+   const started=Number(localStorage.getItem('velnori-push-test'))
    const response=await cache.match('/last-alert')
+   if(started&&(!response||(await response.clone().json()).time<started)){
+    receipt.textContent=Date.now()-started<20000?'Test en attente…':'Test non reçu. Vérifiez les notifications, les données en arrière-plan et la batterie pour Chrome et Velnori Commandes.'
+    return
+   }
    if(!response)return
    const {time,test}=await response.json()
-   receipt.textContent=(test?'Dernier test':'Dernière alerte commande')+' affiché'+(test?'':'e')+' par le navigateur le '+new Date(time).toLocaleString('fr-FR')
+   if(started&&time>=started)localStorage.removeItem('velnori-push-test')
+   receipt.textContent=(test?'Dernier test':'Dernière alerte commande')+' affiché'+(test?'':'e')+' par le navigateur le '+new Date(time).toLocaleString('fr-FR')+(test?' · Si vous ne voyez rien, autorisez les alertes dans les réglages du téléphone pour Chrome et Velnori Commandes.':'')
   }catch{}
  }
  async function getWorker(){
-  if(!registration)registration=await navigator.serviceWorker.register('/admin-worker.js',{updateViaCache:'none'})
-  if(!registration.active)registration=await navigator.serviceWorker.ready
+  if(!registration)registration=await navigator.serviceWorker.register('/commandes/worker.js',{updateViaCache:'none'})
+  // The dashboard is outside /commandes/. Its ready promise can point at
+  // a different registration, so wait for this specific worker.
+  if(!registration.active){
+   const worker=registration.installing||registration.waiting
+   if(!worker)throw Error('Relancez Velnori Commandes.')
+   await new Promise((resolve,reject)=>{
+    const timeout=setTimeout(()=>finish(false),12000)
+    function finish(ok){
+     clearTimeout(timeout)
+     worker.removeEventListener('statechange',check)
+     if(ok)resolve()
+     else reject(Error('Activation impossible. Relancez Velnori Commandes.'))
+    }
+    function check(){
+     if(worker.state==='activated')finish(true)
+     if(worker.state==='redundant')finish(false)
+    }
+    worker.addEventListener('statechange',check)
+    check()
+   })
+  }
   return registration
+ }
+ async function previousDevice(){
+  const legacy=await navigator.serviceWorker.getRegistration('/')
+  if(legacy?.active?.scriptURL===location.origin+'/admin-worker.js')return legacy.pushManager.getSubscription()
  }
  async function enablePush(renew=false){
   const {key}=await api('push-key',{})
@@ -111,6 +141,12 @@ export function mountAlerts(root,api,openOrders,loadAlerts=()=>api('order-alerts
   await api('push-subscription',{subscription:device.toJSON()})
   subscription=device
   localStorage.setItem(pushPreference,'on')
+  // Retire the old subscription only after its replacement is saved.
+  const previous=await previousDevice()
+  if(previous&&previous.endpoint!==device.endpoint){
+   await api('push-subscription',{subscription:previous.toJSON(),remove:true})
+   await previous.unsubscribe()
+  }
  }
  async function prepare(){
   if(!supported)return
@@ -120,7 +156,7 @@ export function mountAlerts(root,api,openOrders,loadAlerts=()=>api('order-alerts
    if(Notification.permission==='denied')pushError='Autorisez les notifications dans les réglages du site et du téléphone.'
    return
   }
-  if(await worker.pushManager.getSubscription()||localStorage.getItem(pushPreference)==='on')await enablePush()
+  if(await worker.pushManager.getSubscription()||localStorage.getItem(pushPreference)==='on'||await previousDevice())await enablePush()
  }
  async function verify(){
   if(activating||!root.isConnected)return
@@ -173,9 +209,11 @@ export function mountAlerts(root,api,openOrders,loadAlerts=()=>api('order-alerts
   activating=true
   message.textContent='Revenez à l’écran d’accueil maintenant. Envoi dans 6 secondes.'
   try{
+   localStorage.setItem('velnori-push-test',String(Date.now()))
+   setTimeout(lastReceipt,21000)
    await api('push-test',{endpoint:subscription.endpoint})
    pushError='Envoi accepté. Vérifiez l’heure du dernier test affiché.'
-  }catch(error){pushError=error.message}
+  }catch(error){localStorage.removeItem('velnori-push-test');pushError=error.message}
   finally{testPush.disabled=false;activating=false;lastReceipt();render()}
  }
  function render(){
